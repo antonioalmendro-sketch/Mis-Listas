@@ -34,6 +34,10 @@ p{color:var(--soft)}
 textarea{width:100%;font:inherit;border:1px solid var(--line);border-radius:10px;padding:11px;background:var(--card);color:var(--ink)}
 .go{width:100%;font:600 18px 'Bricolage Grotesque',system-ui;background:var(--acc);color:var(--on);border:0;border-radius:10px;padding:13px}
 [hidden]{display:none!important}nav{gap:14px}nav button{font-size:19px}
+h3{margin:22px 0 8px;font-size:18px}
+.row{margin-bottom:9px}.head{display:flex;justify-content:space-between;gap:8px}
+.row i{display:block;height:8px}.row i{background:var(--acc);border-radius:4px}
+.row i{margin-right:auto;flex:none}.head span+span{font-weight:600}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script></head><body><main>
 <nav id="tabs" role="tablist"></nav>
@@ -68,6 +72,28 @@ function tabs(){
 }
 const eur=n=>n.toLocaleString('es-ES',{style:'currency',currency:'EUR'});
 function card(title,big,sub,go){const b=document.createElement('button');b.className='card';for(const[t,v]of[['span',title],['b',big],['small',sub]]){const e=document.createElement(t);e.textContent=v;b.append(e)}if(go)b.onclick=()=>{cur=S.find(s=>s.key===go);tabs();draw()};return b}
+function el(tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e}
+function bar(label,value,max){const d=el('div','','row'),b=el('i','');b.style.width=Math.max(0,Math.min(100,value/max*100||0))+'%';const t=el('div','','head');t.append(el('span',label),el('span',eur(value)));d.append(t,b);return d}
+function dashboard(m,name){
+ const d=fin[m],prev=Object.keys(fin).sort().filter(k=>k<m).slice(-12),n=prev.length;
+ const avg=f=>n?prev.reduce((s,k)=>s+f(fin[k]),0)/n:0,ag=avg(x=>x.g),bal=d.i-d.g;
+ const out=[card('Balance de '+name,eur(bal),d.i?'Ahorras el '+Math.round(bal/d.i*100)+' % de lo que ingresas':'Sin ingresos este mes')];
+ if(n)out.push(card('Frente a tu media de gasto',(d.g>ag?'+':'')+eur(d.g-ag),'Media de '+n+(n>1?' meses: ':' mes: ')+eur(ag)));
+ const six=[...prev.slice(-5),m],top=Math.max(...six.map(k=>fin[k].g));
+ out.push(el('h3','Gasto por mes'),...six.map(k=>bar(new Date(k+'-15').toLocaleDateString('es-ES',{month:'short',year:'2-digit'}),fin[k].g,top)));
+ const cats=Object.entries(d.c).sort((a,b)=>b[1]-a[1]);
+ out.push(el('h3','En qué se va en '+name),...cats.slice(0,6).map(([k,v])=>bar(k,v,cats[0][1])));
+ const tips=[];
+ if(bal<0)tips.push('Has gastado '+eur(-bal)+' más de lo ingresado. Revisa las compras que puedan esperar.');
+ else if(d.i&&bal/d.i<.1)tips.push('Ahorras menos del 10 %. Prueba a apartar una cantidad fija al cobrar la nómina.');
+ else if(d.i)tips.push('Este mes cierras en positivo. Puedes apartar parte de esos '+eur(bal)+' antes de que se gasten.');
+ if(n)cats.map(([k,v])=>[k,v-avg(x=>x.c[k]||0)]).filter(x=>x[1]>20).sort((a,b)=>b[1]-a[1]).slice(0,3).forEach(([k,x])=>tips.push(k+': '+eur(x)+' por encima de tu media. Mira si ha sido algo puntual.'));
+ if(cats[0])tips.push('Si recortas un 10 % en '+cats[0][0]+' cada mes, serían unos '+eur(cats[0][1]*1.2)+' al año.');
+ const red=[...prev,m].filter(k=>fin[k].g>fin[k].i).length;
+ if(red)tips.push('En '+red+' de los últimos '+(n+1)+' meses el gasto superó a los ingresos.');
+ out.push(el('h3','Sugerencias'),...tips.map(t=>el('div',t,'card')));
+ return out;
+}
 function summary(){
  const pend=k=>Object.values(data[k]).filter(i=>!i.done);
  const c=pend('compras'),t=pend('tareas').sort((a,b)=>(a.extra||'9').localeCompare(b.extra||'9'));
@@ -76,7 +102,7 @@ function summary(){
  const m=fin&&Object.keys(fin).sort().pop();let money=[card('Gastos','Sin datos','Sube tu Excel','dinero')];
  if(m){const d=fin[m],name=new Date(m+'-15').toLocaleDateString('es-ES',{month:'long',year:'numeric'});
   cards.push(card('Gastado en '+name,eur(d.g),'Ingresos: '+eur(d.i),'dinero'));
-  money=[card('Balance de '+name,eur(d.i-d.g),'Ingresos '+eur(d.i)+', gastos '+eur(d.g)),...Object.entries(d.c).sort((a,b)=>b[1]-a[1]).slice(0,6).map(([k,v])=>card(k,eur(v),''))];
+  money=dashboard(m,name);
  }else cards.push(card('Gastos','Sin datos','Sube tu Excel','dinero'));
  $('cards').replaceChildren(...cards);$('mcards').replaceChildren(...money);
 }
