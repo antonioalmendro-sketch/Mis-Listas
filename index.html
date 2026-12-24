@@ -42,8 +42,8 @@ h3{margin:22px 0 8px;font-size:18px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script></head><body><main>
 <nav id="tabs" role="tablist"></nav>
 <section id="home"><div id="cards"></div>
-<button class="go" id="talk">Hablar con la IA</button>
-<div id="ai" hidden><p>Toca el micrófono del teclado, di lo que quieras y pulsa Enviar.</p>
+<button class="go" id="talk">Hablar con la IA</button><button class="card" id="type">Prefiero escribir</button>
+<div id="ai" hidden>
 <textarea id="say" rows="3" placeholder="Apunta zapatillas, 50 euros, y llamar al seguro el lunes"></textarea>
 <button class="go" id="send">Enviar</button></div><p id="reply" aria-live="polite"></p>
 <button class="card" id="key">Poner o cambiar la clave de Gemini</button>
@@ -128,20 +128,43 @@ async function save(id,v,k=cur.key){
 }
 $('f').onsubmit=e=>{e.preventDefault();const text=$('text').value.trim();if(!text)return;
  save(Date.now()+'-'+Math.random().toString(36).slice(2,6),{text,extra:$('extra').value,done:false});$('f').reset()};
-$('talk').onclick=()=>{$('ai').hidden=false;$('say').focus()};
-$('send').onclick=async()=>{
- const said=$('say').value.trim(),out=$('reply');if(!said)return;
+$('type').onclick=()=>{$('ai').hidden=false;$('say').focus()};
+let rec=null,hist=[],starting=false;
+$('talk').onclick=async()=>{
+ if(rec){rec.stop();return}
+ if(starting||$('send').disabled)return;
+ if(!localStorage.getItem('clavegemini')){$('reply').textContent='Primero pon tu clave de Gemini (botón de abajo).';return}
+ speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(' '));
+ starting=true;
+ try{
+  const st=await navigator.mediaDevices.getUserMedia({audio:true}),parts=[];
+  rec=new MediaRecorder(st);
+  rec.ondataavailable=e=>parts.push(e.data);
+  rec.onstop=()=>{
+   const type=rec.mimeType.split(';')[0]||'audio/mp4';rec=null;st.getTracks().forEach(t=>t.stop());$('talk').textContent='Hablar con la IA';
+   const r=new FileReader();r.onload=()=>ask('(audio adjunto)',{inlineData:{mimeType:type,data:r.result.split(',')[1]}});r.readAsDataURL(new Blob(parts,{type}));
+  };
+  rec.start();$('talk').textContent='Te escucho… toca para terminar';$('reply').textContent='';
+ }catch(e){rec=null;$('reply').textContent='No puedo usar el micrófono. Revisa el permiso o escribe.'}
+ starting=false;
+};
+$('send').onclick=()=>{const t=$('say').value.trim();if(t)ask(t)};
+async function ask(said,audio){
+ const out=$('reply');
  const k=localStorage.getItem('clavegemini');if(!k){out.textContent='Primero pon tu clave de Gemini (botón de abajo).';return}
  if(!ready.compras||!ready.tareas){out.textContent='Espera a que carguen las listas.';return}
  $('send').disabled=true;out.textContent='Pensando…';
  try{
-  const r=await gemini(k,'Hoy es '+new Date().toLocaleDateString('es-ES',{weekday:'long',year:'numeric',month:'2-digit',day:'2-digit'})+'. Gestionas dos listas: compras (extra = precio en euros) y tareas (extra = fecha AAAA-MM-DD). Listas actuales: '+JSON.stringify(data)+'. Petición: '+JSON.stringify(said)+'. Responde solo JSON: {"acciones":[{"op":"add"|"done"|"delete","list":"compras"|"tareas","id":"solo para done o delete","text":"solo para add","extra":"opcional"}],"respuesta":"frase corta en español"}');
+  const r=await gemini(k,audio,'Hoy es '+new Date().toLocaleDateString('es-ES',{weekday:'long',year:'numeric',month:'2-digit',day:'2-digit'})+'. Gestionas dos listas: compras (extra = precio en euros) y tareas (extra = fecha AAAA-MM-DD). Listas actuales: '+JSON.stringify(data)+'. Conversación anterior: '+JSON.stringify(hist)+'. Petición: '+JSON.stringify(said)+'. Eres un asistente cercano: conversa con naturalidad, responde preguntas y, si falta un dato, pregúntalo. Usa acciones solo si te piden cambiar las listas. Responde solo JSON: {"oido":"lo que ha dicho la persona","acciones":[{"op":"add"|"done"|"delete","list":"compras"|"tareas","id":"solo para done o delete","text":"solo para add","extra":"opcional"}],"respuesta":"respuesta breve en español"}');
   for(const a of r.acciones||[]){
    if(!data[a.list])continue;
    if(a.op==='add'&&a.text)await save(Date.now()+'-'+Math.random().toString(36).slice(2,6),{text:String(a.text),extra:String(a.extra||''),done:false},a.list);
    else if(data[a.list][a.id])await save(a.id,a.op==='done'?{...data[a.list][a.id],done:true}:a.op==='delete'?null:data[a.list][a.id],a.list);
   }
-  out.textContent=r.respuesta||'Hecho.';$('say').value='';
+  const answer=r.respuesta||'Hecho.';
+  hist=[...hist,{persona:r.oido||said,tu:answer}].slice(-6);
+  out.textContent=(audio&&r.oido?'Tú: '+r.oido+' — ':'')+answer;$('say').value='';
+  if(audio){const u=new SpeechSynthesisUtterance(answer);u.lang='es-ES';speechSynthesis.speak(u)}
  }catch(e){out.textContent='No he podido hacerlo. Inténtalo de nuevo en un momento.'}
  $('send').disabled=false;
 };
@@ -156,8 +179,8 @@ $('file').onchange=async e=>{
   fin=m;draw();$('fmsg').textContent='Gastos actualizados.';
  }catch(x){$('fmsg').textContent='No he podido leer el archivo. Sube el Excel exportado por Gestor de Gastos.'}
 };
-async function gemini(k,prompt){
- const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':k},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json'}})});
+async function gemini(k,audio,prompt){
+ const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':k},body:JSON.stringify({contents:[{parts:audio?[{text:prompt},audio]:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json'}})});
  if(!r.ok)throw r.status;
  return JSON.parse((await r.json()).candidates[0].content.parts.map(p=>p.text||'').join(''));
 }
