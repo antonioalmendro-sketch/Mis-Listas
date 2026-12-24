@@ -129,27 +129,49 @@ async function save(id,v,k=cur.key){
 $('f').onsubmit=e=>{e.preventDefault();const text=$('text').value.trim();if(!text)return;
  save(Date.now()+'-'+Math.random().toString(36).slice(2,6),{text,extra:$('extra').value,done:false});$('f').reset()};
 $('type').onclick=()=>{$('ai').hidden=false;$('say').focus()};
-let rec=null,hist=[],starting=false;
+let hist=[],call=null;
+const label=t=>$('talk').textContent=t;
+function hang(msg){
+ if(!call)return;const c=call;call=null;clearInterval(c.timer);
+ if(c.rec&&c.rec.state!=='inactive')c.rec.stop();
+ c.st.getTracks().forEach(t=>t.stop());c.ctx.close();speechSynthesis.cancel();label('Hablar con la IA');
+ if(msg)$('reply').textContent=msg;
+}
+function listen(c){
+ if(call!==c)return;
+ const parts=[],rec=c.rec=new MediaRecorder(c.st),buf=new Uint8Array(c.an.fftSize),start=Date.now();let heard=0,last=0;
+ rec.ondataavailable=e=>parts.push(e.data);
+ rec.onstop=()=>{
+  clearInterval(c.timer);if(call!==c)return;
+  const type=rec.mimeType.split(';')[0]||'audio/mp4',r=new FileReader();label('Pensando… toca para colgar');
+  r.onload=async()=>{if(call!==c)return;const ok=await ask('(audio adjunto)',{inlineData:{mimeType:type,data:r.result.split(',')[1]}},c);if(!ok&&call===c)hang()};
+  r.readAsDataURL(new Blob(parts,{type}));
+ };
+ rec.start();label('Te escucho… toca para colgar');
+ c.timer=setInterval(()=>{
+  c.an.getByteTimeDomainData(buf);const vol=Math.sqrt(buf.reduce((s,v)=>s+(v-128)**2,0)/buf.length),now=Date.now();
+  if(vol>6){heard++;last=now}
+  if(heard>2&&(now-last>1500||now-start>30000))rec.stop();
+  else if(heard<=2&&now-start>12000)hang('He colgado porque no te oía.');
+ },100);
+}
 $('talk').onclick=async()=>{
- if(rec){rec.stop();return}
- if(starting||$('send').disabled)return;
+ if(call){hang();return}
+ if($('send').disabled)return;
  if(!localStorage.getItem('clavegemini')){$('reply').textContent='Primero pon tu clave de Gemini (botón de abajo).';return}
  speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(' '));
- starting=true;
+ const ctx=new (window.AudioContext||window.webkitAudioContext)();ctx.resume();label('Conectando…');$('talk').disabled=true;
  try{
-  const st=await navigator.mediaDevices.getUserMedia({audio:true}),parts=[];
-  rec=new MediaRecorder(st);
-  rec.ondataavailable=e=>parts.push(e.data);
-  rec.onstop=()=>{
-   const type=rec.mimeType.split(';')[0]||'audio/mp4';rec=null;st.getTracks().forEach(t=>t.stop());$('talk').textContent='Hablar con la IA';
-   const r=new FileReader();r.onload=()=>ask('(audio adjunto)',{inlineData:{mimeType:type,data:r.result.split(',')[1]}});r.readAsDataURL(new Blob(parts,{type}));
-  };
-  rec.start();$('talk').textContent='Te escucho… toca para terminar';$('reply').textContent='';
- }catch(e){rec=null;$('reply').textContent='No puedo usar el micrófono. Revisa el permiso o escribe.'}
- starting=false;
+  const st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
+  const an=ctx.createAnalyser();ctx.createMediaStreamSource(st).connect(an);
+  call={ctx,st,an};$('reply').textContent='';listen(call);
+ }catch(e){ctx.close();call=null;label('Hablar con la IA');$('reply').textContent='No puedo usar el micrófono. Revisa el permiso o escribe.'}
+ $('talk').disabled=false;
 };
+document.addEventListener('visibilitychange',()=>{if(document.hidden)hang()});
 $('send').onclick=()=>{const t=$('say').value.trim();if(t)ask(t)};
-async function ask(said,audio){
+async function ask(said,audio,c){
+ let ok=false;
  const out=$('reply');
  const k=localStorage.getItem('clavegemini');if(!k){out.textContent='Primero pon tu clave de Gemini (botón de abajo).';return}
  if(!ready.compras||!ready.tareas){out.textContent='Espera a que carguen las listas.';return}
@@ -164,9 +186,11 @@ async function ask(said,audio){
   const answer=r.respuesta||'Hecho.';
   hist=[...hist,{persona:r.oido||said,tu:answer}].slice(-6);
   out.textContent=(audio&&r.oido?'Tú: '+r.oido+' — ':'')+answer;$('say').value='';
-  if(audio){const u=new SpeechSynthesisUtterance(answer);u.lang='es-ES';speechSynthesis.speak(u)}
+  ok=true;
+  if(c&&call===c){label('Te contesto… toca para colgar');const u=new SpeechSynthesisUtterance(answer);u.lang='es-ES';u.onend=u.onerror=()=>setTimeout(()=>listen(c),300);speechSynthesis.speak(u)}
  }catch(e){out.textContent='No he podido hacerlo. Inténtalo de nuevo en un momento.'}
  $('send').disabled=false;
+ return ok;
 };
 $('file').onchange=async e=>{
  try{
