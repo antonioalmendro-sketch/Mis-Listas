@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mis listas">
+<title>Mis listas</title>
+<meta name="claude:search" content="App de listas para el móvil con inicio, resumen de gastos, un asistente de IA y dos listas: cosas a comprar, con precio aproximado, y cosas que hacer, con fecha. Se añaden, marcan y borran elementos.">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef3f1;--card:#fff;--ink:#14332e;--soft:#56706a;--line:#cfdcd8;--acc:#0f766e;--on:#fff;--mark:#f2b63d;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0f1d1a;--card:#182b27;--ink:#e7f1ee;--soft:#98b0aa;--line:#2c443e;--acc:#4fc4b5;--on:#08201c}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0f1d1a;--card:#182b27;--ink:#e7f1ee;--soft:#98b0aa;--line:#2c443e;--acc:#4fc4b5;--on:#08201c}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.4 'Bricolage Grotesque',system-ui,sans-serif}
+main{max-width:520px;margin:auto;padding:20px 16px 40px}
+nav{display:flex;gap:18px;margin-bottom:18px}
+nav button{background:none;border:0;border-bottom:5px solid transparent;padding:0 0 4px;color:var(--soft);font:800 23px 'Bricolage Grotesque',system-ui}
+nav button[aria-selected=true]{color:var(--ink);border-color:var(--mark)}
+form{display:flex;flex-wrap:wrap;gap:8px}
+input,form button{font:inherit;border:1px solid var(--line);border-radius:10px;padding:11px;background:var(--card);color:var(--ink);min-width:0}
+#text{flex:1 1 100%}#extra{flex:1}
+form button{background:var(--acc);border-color:var(--acc);color:var(--on);font-weight:600}
+ul{list-style:none;padding:0;margin:18px 0}
+li{display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--line);padding:11px 0}
+li input{width:24px;height:24px;accent-color:var(--acc);flex:none}
+li span{flex:1;overflow-wrap:anywhere}
+li small{display:block;color:var(--soft)}
+li.done span{text-decoration:line-through;color:var(--soft)}
+li button{background:none;border:0;color:var(--soft);font:inherit;padding:8px}
+p{color:var(--soft)}
+.card{display:block;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px;color:var(--ink);font:inherit}
+.card b{display:block;font-size:24px}.card small{display:block;color:var(--soft)}
+textarea{width:100%;font:inherit;border:1px solid var(--line);border-radius:10px;padding:11px;background:var(--card);color:var(--ink)}
+.go{width:100%;font:600 18px 'Bricolage Grotesque',system-ui;background:var(--acc);color:var(--on);border:0;border-radius:10px;padding:13px}
+[hidden]{display:none!important}nav{gap:14px}nav button{font-size:19px}
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script></head><body><main>
+<nav id="tabs" role="tablist"></nav>
+<section id="home"><div id="cards"></div>
+<button class="go" id="talk">Hablar con la IA</button>
+<div id="ai" hidden><p>Toca el micrófono del teclado, di lo que quieras y pulsa Enviar.</p>
+<textarea id="say" rows="3" placeholder="Apunta zapatillas, 50 euros, y llamar al seguro el lunes"></textarea>
+<button class="go" id="send">Enviar</button></div><p id="reply" aria-live="polite"></p>
+<button class="card" id="key">Poner o cambiar la clave de Gemini</button>
+<button class="card" id="backup">Guardar copia de seguridad</button>
+<label class="card">Recuperar una copia<input type="file" id="restore" accept=".json"></label></section>
+<section id="money"><div id="mcards"></div><label class="card">Actualizar con el Excel de Gestor de Gastos<input type="file" id="file" accept=".xlsx"></label><p id="fmsg"></p></section>
+<form id="f"><input id="text" autocomplete="off" required><input id="extra"><button disabled id="add">Añadir</button></form>
+<ul id="list"></ul>
+<p id="msg">Cargando tus listas…</p>
+</main>
+<script>
+// Para añadir un apartado nuevo basta con otra línea aquí
+const S=[
+{key:'compras',name:'Comprar',ph:'¿Qué quieres comprar?',type:'number',extra:'Precio aprox. (€)',show:v=>v+' €'},
+{key:'tareas',name:'Hacer',ph:'¿Qué tienes que hacer?',type:'date',extra:'Fecha',show:v=>v.split('-').reverse().join('/')}
+];
+S.unshift({key:'inicio',name:'Inicio'});S.push({key:'dinero',name:'Gastos'});
+const L=S.filter(s=>s.ph);let fin=null,sample=null;
+const $=id=>document.getElementById(id);
+let cur=S[0],data={},db=null,base='',ready={};
+L.forEach(s=>data[s.key]={});
+function tabs(){
+ $('tabs').replaceChildren(...S.map(s=>{const b=document.createElement('button');b.textContent=s.name;b.setAttribute('role','tab');b.setAttribute('aria-selected',s===cur);b.onclick=()=>{cur=s;$('f').reset();tabs();draw()};return b}));
+ if(cur.ph){$('text').placeholder=cur.ph;$('extra').type=cur.type;$('extra').placeholder=cur.extra;$('extra').setAttribute('aria-label',cur.extra);$('extra').step='0.01'}
+ $('f').hidden=$('list').hidden=$('msg').hidden=!cur.ph;$('home').hidden=cur.key!=='inicio';$('money').hidden=cur.key!=='dinero';
+}
+const eur=n=>n.toLocaleString('es-ES',{style:'currency',currency:'EUR'});
+function card(title,big,sub,go){const b=document.createElement('button');b.className='card';for(const[t,v]of[['span',title],['b',big],['small',sub]]){const e=document.createElement(t);e.textContent=v;b.append(e)}if(go)b.onclick=()=>{cur=S.find(s=>s.key===go);tabs();draw()};return b}
+function summary(){
+ const pend=k=>Object.values(data[k]).filter(i=>!i.done);
+ const c=pend('compras'),t=pend('tareas').sort((a,b)=>(a.extra||'9').localeCompare(b.extra||'9'));
+ const cards=[card('Por comprar',ready.compras?c.length:'…',eur(c.reduce((s,i)=>s+(+i.extra||0),0))+' aprox.','compras'),
+  card('Por hacer',ready.tareas?t.length:'…',t[0]?'Siguiente: '+t[0].text:'Nada pendiente','tareas')];
+ const m=fin&&Object.keys(fin).sort().pop();let money=[card('Gastos','Sin datos','Sube tu Excel','dinero')];
+ if(m){const d=fin[m],name=new Date(m+'-15').toLocaleDateString('es-ES',{month:'long',year:'numeric'});
+  cards.push(card('Gastado en '+name,eur(d.g),'Ingresos: '+eur(d.i),'dinero'));
+  money=[card('Balance de '+name,eur(d.i-d.g),'Ingresos '+eur(d.i)+', gastos '+eur(d.g)),...Object.entries(d.c).sort((a,b)=>b[1]-a[1]).slice(0,6).map(([k,v])=>card(k,eur(v),''))];
+ }else cards.push(card('Gastos','Sin datos','Sube tu Excel','dinero'));
+ $('cards').replaceChildren(...cards);$('mcards').replaceChildren(...money);
+}
+function draw(){
+ summary();if(!cur.ph)return;
+ const items=Object.entries(data[cur.key]).sort((a,b)=>a[1].done-b[1].done||a[0].localeCompare(b[0]));
+ $('list').replaceChildren(...items.map(([id,it])=>{
+  const li=document.createElement('li'),c=document.createElement('input'),t=document.createElement('span'),x=document.createElement('button');
+  li.className=it.done?'done':'';c.type='checkbox';c.checked=it.done;c.setAttribute('aria-label','Hecho: '+it.text);
+  c.onchange=()=>save(id,{...it,done:c.checked});
+  t.textContent=it.text;if(it.extra){const s=document.createElement('small');s.textContent=(cur.type==='date'?'Para el ':'')+cur.show(it.extra);t.append(s)}
+  x.textContent='Borrar';x.onclick=()=>save(id,null);
+  li.append(c,t,x);return li}));
+ if(ready[cur.key]) $('msg').textContent=(items.length?'':'La lista está vacía. Añade lo primero arriba. ')+(db?'':'Se guarda solo en este dispositivo.');
+}
+async function save(id,v,k=cur.key){
+ if(v) data[k][id]=v; else delete data[k][id];
+ draw();
+ try{
+  if(db){const d=db.doc(base+k+'/'+id);await(v?d.set(v):d.delete())}
+  else localStorage.setItem('mislistas',JSON.stringify(data));
+ }catch(e){$('msg').textContent='No se ha podido guardar el último cambio. Vuelve a intentarlo.'}
+}
+$('f').onsubmit=e=>{e.preventDefault();const text=$('text').value.trim();if(!text)return;
+ save(Date.now()+'-'+Math.random().toString(36).slice(2,6),{text,extra:$('extra').value,done:false});$('f').reset()};
+$('talk').onclick=()=>{$('ai').hidden=false;$('say').focus()};
+$('send').onclick=async()=>{
+ const said=$('say').value.trim(),out=$('reply');if(!said)return;
+ const k=localStorage.getItem('clavegemini');if(!k){out.textContent='Primero pon tu clave de Gemini (botón de abajo).';return}
+ if(!ready.compras||!ready.tareas){out.textContent='Espera a que carguen las listas.';return}
+ $('send').disabled=true;out.textContent='Pensando…';
+ try{
+  const r=await gemini(k,'Hoy es '+new Date().toLocaleDateString('es-ES',{weekday:'long',year:'numeric',month:'2-digit',day:'2-digit'})+'. Gestionas dos listas: compras (extra = precio en euros) y tareas (extra = fecha AAAA-MM-DD). Listas actuales: '+JSON.stringify(data)+'. Petición: '+JSON.stringify(said)+'. Responde solo JSON: {"acciones":[{"op":"add"|"done"|"delete","list":"compras"|"tareas","id":"solo para done o delete","text":"solo para add","extra":"opcional"}],"respuesta":"frase corta en español"}');
+  for(const a of r.acciones||[]){
+   if(!data[a.list])continue;
+   if(a.op==='add'&&a.text)await save(Date.now()+'-'+Math.random().toString(36).slice(2,6),{text:String(a.text),extra:String(a.extra||''),done:false},a.list);
+   else if(data[a.list][a.id])await save(a.id,a.op==='done'?{...data[a.list][a.id],done:true}:a.op==='delete'?null:data[a.list][a.id],a.list);
+  }
+  out.textContent=r.respuesta||'Hecho.';$('say').value='';
+ }catch(e){out.textContent='No he podido hacerlo. Inténtalo de nuevo en un momento.'}
+ $('send').disabled=false;
+};
+$('file').onchange=async e=>{
+ try{
+  const wb=XLSX.read(await e.target.files[0].arrayBuffer(),{cellDates:true}),m={};
+  for(const[sh,f]of[['Gastos','g'],['Ingresos','i']])for(const r of XLSX.utils.sheet_to_json(wb.Sheets[sh],{header:1}).slice(2)){
+   if(!(r[0] instanceof Date))continue;const d=new Date(+r[0]+43200000),k=d.toISOString().slice(0,7),v=+r[3]||0;
+   m[k]=m[k]||{g:0,i:0,c:{}};m[k][f]+=v;if(f==='g')m[k].c[r[1]]=(m[k].c[r[1]]||0)+v}
+  if(!Object.keys(m).length)throw 0;
+  if(db)await db.doc(base.replace('/lists/','/finanzas')).set({months:m});else localStorage.setItem('misgastos',JSON.stringify(m));
+  fin=m;draw();$('fmsg').textContent='Gastos actualizados.';
+ }catch(x){$('fmsg').textContent='No he podido leer el archivo. Sube el Excel exportado por Gestor de Gastos.'}
+};
+async function gemini(k,prompt){
+ const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':k},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json'}})});
+ if(!r.ok)throw r.status;
+ return JSON.parse((await r.json()).candidates[0].content.parts.map(p=>p.text||'').join(''));
+}
+$('key').onclick=()=>{$('ai').hidden=false;const k=prompt('Pega tu clave de Gemini');if(k&&k.trim())localStorage.setItem('clavegemini',k.trim())};
+$('backup').onclick=async()=>{
+ const f=new File([JSON.stringify({data,fin})],'copia-mis-listas.json',{type:'application/json'});
+ if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]})}catch(e){}return}
+ const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();
+};
+$('restore').onchange=async e=>{
+ try{
+  const c=JSON.parse(await e.target.files[0].text());if(!c.data.compras||!c.data.tareas)throw 0;
+  if(!confirm('Se sustituirá lo que hay ahora. ¿Seguir?'))return;
+  data=c.data;fin=c.fin;localStorage.setItem('mislistas',JSON.stringify(data));localStorage.setItem('misgastos',JSON.stringify(fin));draw();
+ }catch(x){$('reply').textContent='Ese archivo no es una copia de la app.'}
+};
+(async()=>{
+ tabs();
+ try{
+  if(window.claude){
+   const d=await claude.use('db'),u=await claude.use('user');
+   const uid=d&&u?await u.id():null;
+   if(uid){db=d;base='data/users/'+uid+'/lists/'}
+  }
+ }catch(e){}
+ $('add').disabled=false;draw();
+ if(db) db.doc(base.replace('/lists/','/finanzas')).onSnapshot(s=>{if(s.exists){fin=s.data().months;draw()}},()=>{$('fmsg').textContent='No se han podido cargar los gastos.'});
+ try{sample=window.claude?await claude.use('sample'):null}catch(e){}
+ if(db) L.forEach(s=>db.collection(base+s.key).onSnapshot(q=>{
+  data[s.key]=Object.fromEntries(q.docs.map(d=>[d.id,{...d.data()}]));ready[s.key]=true;draw();
+ },()=>{$('msg').textContent='No se han podido cargar tus listas. Cierra y vuelve a abrir.'}));
+ else{
+  try{Object.assign(data,JSON.parse(localStorage.getItem('mislistas'))||{})}catch(e){}
+  try{fin=JSON.parse(localStorage.getItem('misgastos'))}catch(e){}
+  L.forEach(s=>ready[s.key]=true);draw();
+ }
+})();
+</script></body></html>
