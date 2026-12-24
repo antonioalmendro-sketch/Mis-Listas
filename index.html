@@ -3,13 +3,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Mis listas">
+<link rel="apple-touch-icon" href="icon.png?v=2">
 <title>Mis listas</title>
 <meta name="claude:search" content="App de listas para el móvil con inicio, resumen de gastos, un asistente de IA y dos listas: cosas a comprar, con precio aproximado, y cosas que hacer, con fecha. Se añaden, marcan y borran elementos.">
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#eef3f1;--card:#fff;--ink:#14332e;--soft:#56706a;--line:#cfdcd8;--acc:#0f766e;--on:#fff;--mark:#f2b63d;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0f1d1a;--card:#182b27;--ink:#e7f1ee;--soft:#98b0aa;--line:#2c443e;--acc:#4fc4b5;--on:#08201c}}
-:root[data-theme=dark]{color-scheme:dark;--bg:#0f1d1a;--card:#182b27;--ink:#e7f1ee;--soft:#98b0aa;--line:#2c443e;--acc:#4fc4b5;--on:#08201c}
+:root{--bg:#eef4ff;--card:#fff;--ink:#0b1d4d;--soft:#52648f;--line:#cddcff;--acc:#1652f0;--on:#fff;--mark:#22d3ee;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#08112b;--card:#111f45;--ink:#eaf0ff;--soft:#9bacd6;--line:#263a6e;--acc:#6c9bff;--on:#04102e}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#08112b;--card:#111f45;--ink:#eaf0ff;--soft:#9bacd6;--line:#263a6e;--acc:#6c9bff;--on:#04102e}
 html{scroll-padding-top:env(safe-area-inset-top,0px)}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.4 'Bricolage Grotesque',system-ui,sans-serif}
@@ -155,6 +156,17 @@ function listen(c){
   else if(heard<=2&&now-start>12000)hang('He colgado porque no te oía.');
  },100);
 }
+const session=t=>{try{navigator.audioSession.type=t}catch(e){}};
+const mic=()=>{session('play-and-record');return navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})};
+function connect(c,st){c.st=st;c.an=c.ctx.createAnalyser();c.ctx.createMediaStreamSource(st).connect(c.an)}
+function speak(c,u){
+ c.st.getTracks().forEach(t=>t.stop());session('playback');
+ u.lang='es-ES';const v=speechSynthesis.getVoices().find(v=>v.lang==='es-ES');if(v)u.voice=v;
+ let done=false;
+ const next=async()=>{if(done||call!==c)return;done=true;clearTimeout(t);try{const st=await mic();if(call!==c){st.getTracks().forEach(t=>t.stop());return}connect(c,st);listen(c)}catch(e){hang('No puedo volver a usar el micrófono.')}};
+ const t=setTimeout(next,4000+u.text.length*90);
+ u.onend=u.onerror=next;c.u=u;speechSynthesis.speak(u);speechSynthesis.resume();
+}
 $('talk').onclick=async()=>{
  if(call){hang();return}
  if($('send').disabled)return;
@@ -162,9 +174,8 @@ $('talk').onclick=async()=>{
  speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(' '));
  const ctx=new (window.AudioContext||window.webkitAudioContext)();ctx.resume();label('Conectando…');$('talk').disabled=true;
  try{
-  const st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
-  const an=ctx.createAnalyser();ctx.createMediaStreamSource(st).connect(an);
-  call={ctx,st,an};$('reply').textContent='';listen(call);
+  const st=await mic();
+  call={ctx};connect(call,st);$('reply').textContent='';listen(call);
  }catch(e){ctx.close();call=null;label('Hablar con la IA');$('reply').textContent='No puedo usar el micrófono. Revisa el permiso o escribe.'}
  $('talk').disabled=false;
 };
@@ -187,7 +198,7 @@ async function ask(said,audio,c){
   hist=[...hist,{persona:r.oido||said,tu:answer}].slice(-6);
   out.textContent=(audio&&r.oido?'Tú: '+r.oido+' — ':'')+answer;$('say').value='';
   ok=true;
-  if(c&&call===c){label('Te contesto… toca para colgar');const u=new SpeechSynthesisUtterance(answer);u.lang='es-ES';u.onend=u.onerror=()=>setTimeout(()=>listen(c),300);speechSynthesis.speak(u)}
+  if(c&&call===c){label('Te contesto… toca para colgar');const u=new SpeechSynthesisUtterance(answer);speak(c,u)}
  }catch(e){out.textContent='No he podido hacerlo. Inténtalo de nuevo en un momento.'}
  $('send').disabled=false;
  return ok;
