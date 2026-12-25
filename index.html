@@ -42,6 +42,7 @@ h3{margin:22px 0 8px;font-size:18px}
 nav{flex-wrap:wrap;row-gap:6px}
 .row.in i{background:#22d3ee}
 .review{position:fixed;inset:0;z-index:20;overflow:auto;background:var(--bg);padding:calc(20px + env(safe-area-inset-top,0px)) 16px calc(20px + env(safe-area-inset-bottom,0px))}.review .go{margin-bottom:10px}
+.track{position:relative;height:18px;margin:3px 0}.row .track i{position:absolute;left:0;top:0;height:18px;background:#7fd8ee}.row .track i.exp{top:5px;height:8px;background:var(--acc)}.neg{color:#e11d48}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script></head><body><main>
 <nav id="tabs" role="tablist"></nav>
@@ -85,7 +86,11 @@ function dashboard(F,m,name){
  const out=[card('Balance de '+name,eur(bal),d.i?'Ahorras el '+Math.round(bal/d.i*100)+' % de lo que ingresas':'Sin ingresos este mes')];
  if(n)out.push(card('Frente a tu media de gasto',(d.g>ag?'+':'')+eur(d.g-ag),'Media de '+n+(n>1?' meses: ':' mes: ')+eur(ag)));
  const six=[...prev.slice(-5),m],top=Math.max(...six.map(k=>Math.max(F[k].g,F[k].i)));
- out.push(el('h3','Ingresos y gastos por mes'),...six.flatMap(k=>{const t=new Date(k+'-15').toLocaleDateString('es-ES',{month:'short',year:'2-digit'});return[bar(t+' · ingresos',F[k].i,top,'in'),bar(t+' · gastos',F[k].g,top)]}));
+ out.push(el('h3','Ingresos, gastos y ahorro'),el('small','Barra clara: ingresos. Barra oscura: gastos.'),...six.map(k=>{
+  const i=F[k].i,g=F[k].g,d=el('div','','row'),head=el('div','','head'),track=el('div','','track');
+  head.append(el('span',new Date(k+'-15').toLocaleDateString('es-ES',{month:'short',year:'2-digit'})),el('span',(i-g<0?'Déficit ':'Ahorro ')+eur(Math.abs(i-g)),i-g<0?'neg':''));
+  for(const[v,c]of[[i,'inc'],[g,'exp']]){const x=el('i','',c);x.style.width=Math.max(0,v/top*100||0)+'%';track.append(x)}
+  d.append(head,track,el('small','Ingresos '+eur(i)+' · Gastos '+eur(g)));return d}));
  const cats=Object.entries(d.c).sort((a,b)=>b[1]-a[1]);
  out.push(el('h3','En qué se va en '+name),...cats.slice(0,6).map(([k,v])=>bar(k,v,cats[0][1])));
  const tips=[];
@@ -119,11 +124,32 @@ function review(x,n,total){
   document.body.append(box);
  });
 }
+let det=load('detalle',[]);
+const today=()=>{const n=new Date();return new Date(n-n.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+function apply(x,s){
+ fin=fin||{};const k=x.date.slice(0,7),d=fin[k]=fin[k]||{g:0,i:0,c:{}},r=v=>Math.round(v*100)/100;
+ d[x.t]=r(d[x.t]+s*x.amt);if(x.t==='g')d.c[x.cat]=r((d.c[x.cat]||0)+s*x.amt);
+}
+function store(){localStorage.setItem('detalle',JSON.stringify(det));localStorage.setItem('misgastos',JSON.stringify(fin));saveMovs()}
+function edit(x){
+ const box=el('div','','review'),mine=movs.includes(x),f={};
+ box.append(el('h3',x.t==='g'?'Modificar gasto':'Modificar ingreso'));
+ for(const[k,label,type]of[['amt','Importe (€)','number'],['cat','Categoría','text'],['acc','Cuenta','text'],['date','Fecha','date'],['com','Comentario','text']]){
+  const l=el('label',label,'card'),i=el('textarea'===k?k:'input','');i.type=type;i.step='0.01';i.value=x[k]||'';i.style.cssText='width:100%;font:inherit;padding:8px';l.append(i);box.append(l);f[k]=i}
+ const btn=(t,cls,fn)=>{const b=el('button',t,cls);b.onclick=fn;box.append(b)};
+ const finish=next=>{
+  if(mine)movs=next?movs.map(y=>y===x?next:y):movs.filter(y=>y!==x);
+  else{apply(x,-1);if(next)apply(next,1);det=next?det.map(y=>y===x?next:y):det.filter(y=>y!==x)}
+  box.remove();store()};
+ btn('Guardar cambios','go',()=>{const amt=Number(f.amt.value);if(!(amt>0)||!f.date.value)return alert('Revisa el importe y la fecha.');finish({...x,amt,cat:f.cat.value.trim()||'Sin categoría',acc:f.acc.value.trim(),date:f.date.value,com:f.com.value.trim()})});
+ btn('Borrar','card',()=>{if(confirm('¿Borrar este movimiento?'))finish(null)});
+ btn('Cancelar','card',()=>box.remove());
+ document.body.append(box);
+}
 function added(){
- if(!movs.length)return[];
- return[el('h3','Apuntado en la app (toca para borrar)'),...movs.slice(-10).reverse().map(x=>{
-  const b=el('button',(x.t==='g'?'−':'+')+eur(x.amt)+' · '+x.cat+' · '+x.acc+' · '+x.date.split('-').reverse().join('/')+(x.com?' · '+x.com:''),'card');
-  b.onclick=()=>{if(confirm('¿Borrar este movimiento?')){movs=movs.filter(y=>y!==x);saveMovs()}};return b})];
+ const k=today().slice(0,7),items=[...det,...movs].filter(x=>x.date.startsWith(k)).sort((a,b)=>b.date.localeCompare(a.date));
+ return[el('h3','Movimientos de '+new Date(k+'-15').toLocaleDateString('es-ES',{month:'long'})+' (toca para modificar)'),...(items.length?items.map(x=>{
+  const b=el('button',x.date.slice(8)+' · '+(x.t==='g'?'−':'+')+eur(x.amt)+' · '+x.cat+(x.com?' · '+x.com:''),'card');b.onclick=()=>edit(x);return b}):[el('p','Todavía no hay movimientos este mes.')])];
 }
 function summary(){
  const F=all();
@@ -230,17 +256,18 @@ async function ask(said,audio,c){
  if(!ready.compras||!ready.tareas){out.textContent='Espera a que carguen las listas.';return}
  $('send').disabled=true;out.textContent='Pensando…';
  try{
-  const r=await gemini(k,audio,'Hoy es '+new Date().toLocaleDateString('es-ES',{weekday:'long',year:'numeric',month:'2-digit',day:'2-digit'})+'. Gestionas dos listas: compras (extra = precio en euros) y tareas (extra = fecha AAAA-MM-DD, hora = HH:MM opcional). Listas actuales: '+JSON.stringify(data)+'. Conversación anterior: '+JSON.stringify(hist)+'. Petición: '+JSON.stringify(said)+'. Eres un asistente cercano: conversa con naturalidad, responde preguntas y, si falta un dato, pregúntalo. Usa acciones solo si te piden cambiar las listas o apuntar dinero. Para un gasto o ingreso usa op "mov" con tipo (gasto o ingreso), importe, categoria, cuenta y comentario. Antes de emitirlo pregunta categoría, cuenta y si quiere comentario, salvo lo que ya haya dicho; no lo emitas hasta tener las tres respuestas y emítelo una sola vez. Categorías y cuentas: '+JSON.stringify(cats)+'. Responde solo JSON: {"oido":"lo que ha dicho la persona","acciones":[{"op":"add"|"done"|"delete"|"mov","tipo":"","importe":0,"categoria":"","cuenta":"","comentario":"","list":"compras"|"tareas","id":"solo para done o delete","text":"solo para add","extra":"opcional","hora":"opcional"}],"respuesta":"respuesta breve en español"}');
+  const r=await gemini(k,audio,'Hoy es '+new Date().toLocaleDateString('es-ES',{weekday:'long',year:'numeric',month:'2-digit',day:'2-digit'})+'. Gestionas dos listas: compras (extra = precio en euros) y tareas (extra = fecha AAAA-MM-DD, hora = HH:MM opcional). Listas actuales: '+JSON.stringify(data)+'. Conversación anterior: '+JSON.stringify(hist)+'. Petición: '+JSON.stringify(said)+'. Eres un asistente cercano: conversa con naturalidad, responde preguntas y, si falta un dato, pregúntalo. Usa acciones solo si te piden cambiar las listas o apuntar dinero. Para un gasto o ingreso usa op "mov" con tipo (gasto o ingreso), importe, categoria, cuenta y comentario. Antes de emitirlo pregunta categoría, cuenta y si quiere comentario, salvo lo que ya haya dicho; no lo emitas hasta tener las tres respuestas y emítelo una sola vez. En cuanto tengas las tres respuestas, incluye la acción en ESA misma respuesta. Nunca digas que está apuntado si no incluyes la acción. Categorías y cuentas: '+JSON.stringify(cats)+'. Responde solo JSON: {"oido":"lo que ha dicho la persona","acciones":[{"op":"add"|"done"|"delete"|"mov","tipo":"","importe":0,"categoria":"","cuenta":"","comentario":"","list":"compras"|"tareas","id":"solo para done o delete","text":"solo para add","extra":"opcional","hora":"opcional"}],"respuesta":"respuesta breve en español"}');
+  const saved=[];
   for(const a of r.acciones||[]){
    if(a.op==='mov'){
-    const amt=Number(String(a.importe).replace(',','.')),n=new Date();
-    if(amt>0&&a.categoria&&a.cuenta){movs.push({t:a.tipo==='ingreso'?'i':'g',amt,cat:String(a.categoria),acc:String(a.cuenta),com:String(a.comentario||''),date:new Date(n-n.getTimezoneOffset()*6e4).toISOString().slice(0,10)});saveMovs()}
+    const amt=Number(String(a.importe).replace(/[^0-9,.]/g,'').replace(',','.')),n=new Date();
+    if(amt>0){movs.push({t:a.tipo==='ingreso'?'i':'g',amt,cat:String(a.categoria||'Sin categoría'),acc:String(a.cuenta||'Principal'),com:String(a.comentario||''),date:new Date(n-n.getTimezoneOffset()*6e4).toISOString().slice(0,10)});saveMovs();saved.push('✅ Guardado: '+eur(amt)+' · '+(a.categoria||'Sin categoría')+' · '+new Date().toLocaleDateString('es-ES',{month:'long'}))}
     continue}
    if(!data[a.list])continue;
    if(a.op==='add'&&a.text)await save(Date.now()+'-'+Math.random().toString(36).slice(2,6),{text:String(a.text),extra:String(a.extra||''),hora:String(a.hora||''),done:false},a.list);
    else if(data[a.list][a.id])await save(a.id,a.op==='done'?{...data[a.list][a.id],done:true}:a.op==='delete'?null:data[a.list][a.id],a.list);
   }
-  const answer=r.respuesta||'Hecho.';
+  const answer=(r.respuesta||'Hecho.')+(saved.length?' '+saved.join(' '):'');
   hist=[...hist,{persona:r.oido||said,tu:answer}].slice(-6);
   out.textContent=(audio&&r.oido?'Tú: '+r.oido+' — ':'')+answer;$('say').value='';
   ok=true;
@@ -256,10 +283,14 @@ $('file').onchange=async e=>{
    if(!(r[0] instanceof Date))continue;const d=new Date(+r[0]+43200000),k=d.toISOString().slice(0,7),v=+r[3]||0;
    m[k]=m[k]||{g:0,i:0,c:{}};m[k][f]+=v;if(f==='g')m[k].c[r[1]]=(m[k].c[r[1]]||0)+v}
   if(!Object.keys(m).length)throw 0;
-  cats={g:[],i:[],acc:[]};
+  const old=cats;cats={g:[],i:[],acc:[]};
   for(const[sh,f]of[['Gastos','g'],['Ingresos','i']]){const rows=XLSX.utils.sheet_to_json(wb.Sheets[sh],{header:1}).slice(2).filter(r=>r[0] instanceof Date);cats[f]=[...new Set(rows.map(r=>r[1]))];cats.acc=[...new Set([...cats.acc,...rows.map(r=>r[2])])]}
+  for(const k of['g','i','acc'])cats[k]=[...new Set([...(old[k]||[]),...cats[k]])];
   localStorage.setItem('categorias',JSON.stringify(cats));
-  if(db)await db.doc(base.replace('/lists/','/finanzas')).set({months:m});else localStorage.setItem('misgastos',JSON.stringify(m));
+  det=det.filter(x=>!m[x.date.slice(0,7)]);for(const[sh,f]of[['Gastos','g'],['Ingresos','i']])for(const r of XLSX.utils.sheet_to_json(wb.Sheets[sh],{header:1}).slice(2))if(r[0] instanceof Date)det.push({t:f,date:new Date(+r[0]+43200000).toISOString().slice(0,10),cat:String(r[1]),acc:String(r[2]),amt:+r[3]||0,com:String(r[10]||'')});
+  localStorage.setItem('detalle',JSON.stringify(det));
+  const all_m={...(fin||{}),...m};
+  if(db)await db.doc(base.replace('/lists/','/finanzas')).set({months:all_m});else localStorage.setItem('misgastos',JSON.stringify(all_m));
   const rows=[];
   for(const[sh,f]of[['Gastos','g'],['Ingresos','i']])for(const r of XLSX.utils.sheet_to_json(wb.Sheets[sh],{header:1}).slice(2))if(r[0] instanceof Date)rows.push({t:f,cat:r[1],com:r[10]||'',amt:Math.round(r[3]*100),day:Math.floor((+r[0]+43200000)/864e5)});
   const dup=movs.filter(x=>{const day=Date.parse(x.date)/864e5;
@@ -269,7 +300,7 @@ $('file').onchange=async e=>{
   const drop=[];
   for(let n=0;n<dup.length;n++)if(!await review(dup[n],n+1,dup.length))drop.push(dup[n]);
   if(dup.length){movs=movs.filter(x=>!drop.includes(x));movs.forEach(x=>delete x.match);localStorage.setItem('mismovs',JSON.stringify(movs));msg+=' Revisados '+dup.length+', descartados '+drop.length+'.'}
-  fin=m;draw();$('fmsg').textContent=msg;
+  fin=all_m;draw();$('fmsg').textContent=msg;
  }catch(x){$('fmsg').textContent='No he podido leer el archivo. Sube el Excel exportado por Gestor de Gastos.'}
 };
 async function gemini(k,audio,prompt){
@@ -279,7 +310,7 @@ async function gemini(k,audio,prompt){
 }
 $('key').onclick=()=>{const k=prompt('Pega tu clave de Gemini');if(k&&k.trim())localStorage.setItem('clavegemini',k.trim())};
 $('backup').onclick=async()=>{
- const f=new File([JSON.stringify({data,fin,movs,cats})],'copia-mis-listas.json',{type:'application/json'});
+ const f=new File([JSON.stringify({data,fin,movs,cats,det})],'copia-mis-listas.json',{type:'application/json'});
  if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]})}catch(e){}return}
  const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();
 };
@@ -287,7 +318,7 @@ $('restore').onchange=async e=>{
  try{
   const c=JSON.parse(await e.target.files[0].text());if(!c.data.compras||!c.data.tareas)throw 0;
   if(!confirm('Se sustituirá lo que hay ahora. ¿Seguir?'))return;
-  data=c.data;fin=c.fin;movs=c.movs||[];cats=c.cats||cats;localStorage.setItem('mismovs',JSON.stringify(movs));localStorage.setItem('categorias',JSON.stringify(cats));localStorage.setItem('mislistas',JSON.stringify(data));localStorage.setItem('misgastos',JSON.stringify(fin));draw();
+  data=c.data;fin=c.fin;det=c.det||[];localStorage.setItem('detalle',JSON.stringify(det));movs=c.movs||[];cats=c.cats||cats;localStorage.setItem('mismovs',JSON.stringify(movs));localStorage.setItem('categorias',JSON.stringify(cats));localStorage.setItem('mislistas',JSON.stringify(data));localStorage.setItem('misgastos',JSON.stringify(fin));draw();
  }catch(x){$('cmsg').textContent='Ese archivo no es una copia de la app.'}
 };
 (async()=>{
