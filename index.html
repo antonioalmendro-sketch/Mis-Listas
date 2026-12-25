@@ -51,7 +51,7 @@ h3{margin:22px 0 8px;font-size:18px}
 <button class="card" id="backup">Guardar copia de seguridad</button>
 <label class="card">Recuperar una copia<input type="file" id="restore" accept=".json"></label></section>
 <section id="money"><div id="mcards"></div><label class="card">Actualizar con el Excel de Gestor de Gastos<input type="file" id="file" accept=".xlsx"></label><p id="fmsg"></p></section>
-<form id="f"><input id="text" autocomplete="off" required><input id="extra"><button disabled id="add">Añadir</button></form>
+<form id="f"><input id="text" autocomplete="off" required><input id="extra"><input id="hora" type="time" aria-label="Hora" hidden><button disabled id="add">Añadir</button></form>
 <ul id="list"></ul>
 <p id="msg">Cargando tus listas…</p>
 </main>
@@ -69,7 +69,7 @@ L.forEach(s=>data[s.key]={});
 function tabs(){
  $('tabs').replaceChildren(...S.map(s=>{const b=document.createElement('button');b.textContent=s.name;b.setAttribute('role','tab');b.setAttribute('aria-selected',s===cur);b.onclick=()=>{cur=s;$('f').reset();tabs();draw()};return b}));
  if(cur.ph){$('text').placeholder=cur.ph;$('extra').type=cur.type;$('extra').placeholder=cur.extra;$('extra').setAttribute('aria-label',cur.extra);$('extra').step='0.01'}
- $('f').hidden=$('list').hidden=$('msg').hidden=!cur.ph;$('home').hidden=cur.key!=='inicio';$('money').hidden=cur.key!=='dinero';
+ $('hora').hidden=cur.key!=='tareas';$('f').hidden=$('list').hidden=$('msg').hidden=!cur.ph;$('home').hidden=cur.key!=='inicio';$('money').hidden=cur.key!=='dinero';
 }
 const eur=n=>n.toLocaleString('es-ES',{style:'currency',currency:'EUR'});
 function card(title,big,sub,go){const b=document.createElement('button');b.className='card';for(const[t,v]of[['span',title],['b',big],['small',sub]]){const e=document.createElement(t);e.textContent=v;b.append(e)}if(go)b.onclick=()=>{cur=S.find(s=>s.key===go);tabs();draw()};return b}
@@ -116,8 +116,19 @@ function draw(){
   c.onchange=()=>save(id,{...it,done:c.checked});
   t.textContent=it.text;if(it.extra){const s=document.createElement('small');s.textContent=(cur.type==='date'?'Para el ':'')+cur.show(it.extra);t.append(s)}
   x.textContent='Borrar';x.onclick=()=>save(id,null);
-  li.append(c,t,x);return li}));
+  if(it.hora){const s=document.createElement('small');s.textContent='A las '+it.hora;t.append(s)}
+  li.append(c,t);
+  if(cur.key==='tareas'&&(it.extra||it.hora)){const b=document.createElement('button');b.textContent='🔔 Avisar';b.onclick=()=>remind(id,it);li.append(b)}
+  li.append(x);return li}));
  if(ready[cur.key]) $('msg').textContent=(items.length?'':'La lista está vacía. Añade lo primero arriba. ')+(db?'':'Se guarda solo en este dispositivo.');
+}
+function remind(id,it){
+ const n=new Date(),p=x=>String(x).padStart(2,'0');
+ const day=(it.extra||n.getFullYear()+'-'+p(n.getMonth()+1)+'-'+p(n.getDate())).replace(/-/g,'');
+ const start=day+'T'+(it.hora||'09:00').replace(':','')+'00';
+ const text=it.text.replace(/[\\;,]/g,'\\$&').replace(/\n/g,' ');
+ const ics=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//mislistas//ES','BEGIN:VEVENT','UID:'+id+'@mislistas','DTSTAMP:'+n.toISOString().replace(/[-:]|\.\d+/g,''),'DTSTART:'+start,'DURATION:PT15M','SUMMARY:'+text,'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+text,'TRIGGER:PT0S','END:VALARM','END:VEVENT','END:VCALENDAR'].join('\r\n');
+ location.href='data:text/calendar;charset=utf-8,'+encodeURIComponent(ics);
 }
 async function save(id,v,k=cur.key){
  if(v) data[k][id]=v; else delete data[k][id];
@@ -128,7 +139,7 @@ async function save(id,v,k=cur.key){
  }catch(e){$('msg').textContent='No se ha podido guardar el último cambio. Vuelve a intentarlo.'}
 }
 $('f').onsubmit=e=>{e.preventDefault();const text=$('text').value.trim();if(!text)return;
- save(Date.now()+'-'+Math.random().toString(36).slice(2,6),{text,extra:$('extra').value,done:false});$('f').reset()};
+ save(Date.now()+'-'+Math.random().toString(36).slice(2,6),{text,extra:$('extra').value,hora:cur.key==='tareas'?$('hora').value:'',done:false});$('f').reset()};
 $('type').onclick=()=>{$('ai').hidden=false;$('say').focus()};
 let hist=[],call=null;
 const label=t=>$('talk').textContent=t;
@@ -188,10 +199,10 @@ async function ask(said,audio,c){
  if(!ready.compras||!ready.tareas){out.textContent='Espera a que carguen las listas.';return}
  $('send').disabled=true;out.textContent='Pensando…';
  try{
-  const r=await gemini(k,audio,'Hoy es '+new Date().toLocaleDateString('es-ES',{weekday:'long',year:'numeric',month:'2-digit',day:'2-digit'})+'. Gestionas dos listas: compras (extra = precio en euros) y tareas (extra = fecha AAAA-MM-DD). Listas actuales: '+JSON.stringify(data)+'. Conversación anterior: '+JSON.stringify(hist)+'. Petición: '+JSON.stringify(said)+'. Eres un asistente cercano: conversa con naturalidad, responde preguntas y, si falta un dato, pregúntalo. Usa acciones solo si te piden cambiar las listas. Responde solo JSON: {"oido":"lo que ha dicho la persona","acciones":[{"op":"add"|"done"|"delete","list":"compras"|"tareas","id":"solo para done o delete","text":"solo para add","extra":"opcional"}],"respuesta":"respuesta breve en español"}');
+  const r=await gemini(k,audio,'Hoy es '+new Date().toLocaleDateString('es-ES',{weekday:'long',year:'numeric',month:'2-digit',day:'2-digit'})+'. Gestionas dos listas: compras (extra = precio en euros) y tareas (extra = fecha AAAA-MM-DD, hora = HH:MM opcional). Listas actuales: '+JSON.stringify(data)+'. Conversación anterior: '+JSON.stringify(hist)+'. Petición: '+JSON.stringify(said)+'. Eres un asistente cercano: conversa con naturalidad, responde preguntas y, si falta un dato, pregúntalo. Usa acciones solo si te piden cambiar las listas. Responde solo JSON: {"oido":"lo que ha dicho la persona","acciones":[{"op":"add"|"done"|"delete","list":"compras"|"tareas","id":"solo para done o delete","text":"solo para add","extra":"opcional","hora":"opcional"}],"respuesta":"respuesta breve en español"}');
   for(const a of r.acciones||[]){
    if(!data[a.list])continue;
-   if(a.op==='add'&&a.text)await save(Date.now()+'-'+Math.random().toString(36).slice(2,6),{text:String(a.text),extra:String(a.extra||''),done:false},a.list);
+   if(a.op==='add'&&a.text)await save(Date.now()+'-'+Math.random().toString(36).slice(2,6),{text:String(a.text),extra:String(a.extra||''),hora:String(a.hora||''),done:false},a.list);
    else if(data[a.list][a.id])await save(a.id,a.op==='done'?{...data[a.list][a.id],done:true}:a.op==='delete'?null:data[a.list][a.id],a.list);
   }
   const answer=r.respuesta||'Hecho.';
