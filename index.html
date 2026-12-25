@@ -39,6 +39,7 @@ h3{margin:22px 0 8px;font-size:18px}
 .row{margin-bottom:9px}.head{display:flex;justify-content:space-between;gap:8px}
 .row i{display:block;height:8px}.row i{background:var(--acc);border-radius:4px}
 .row i{margin-right:auto;flex:none}.head span+span{font-weight:600}
+nav{flex-wrap:wrap;row-gap:6px}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script></head><body><main>
 <nav id="tabs" role="tablist"></nav>
@@ -47,10 +48,11 @@ h3{margin:22px 0 8px;font-size:18px}
 <div id="ai" hidden>
 <textarea id="say" rows="3" placeholder="Apunta zapatillas, 50 euros, y llamar al seguro el lunes"></textarea>
 <button class="go" id="send">Enviar</button></div><p id="reply" aria-live="polite"></p>
-<button class="card" id="key">Poner o cambiar la clave de Gemini</button>
-<button class="card" id="backup">Guardar copia de seguridad</button>
-<label class="card">Recuperar una copia<input type="file" id="restore" accept=".json"></label></section>
+</section>
 <section id="money"><div id="mcards"></div><label class="card">Actualizar con el Excel de Gestor de Gastos<input type="file" id="file" accept=".xlsx"></label><p id="fmsg"></p></section>
+<section id="config" hidden><button class="card" id="key">Poner o cambiar la clave de Gemini</button>
+<button class="card" id="backup">Guardar copia de seguridad</button>
+<label class="card">Recuperar una copia<input type="file" id="restore" accept=".json"></label><p id="cmsg"></p></section>
 <form id="f"><input id="text" autocomplete="off" required><input id="extra"><input id="hora" type="time" aria-label="Hora" hidden><button disabled id="add">Añadir</button></form>
 <ul id="list"></ul>
 <p id="msg">Cargando tus listas…</p>
@@ -61,7 +63,7 @@ const S=[
 {key:'compras',name:'Comprar',ph:'¿Qué quieres comprar?',type:'number',extra:'Precio aprox. (€)',show:v=>v+' €'},
 {key:'tareas',name:'Hacer',ph:'¿Qué tienes que hacer?',type:'date',extra:'Fecha',show:v=>v.split('-').reverse().join('/')}
 ];
-S.unshift({key:'inicio',name:'Inicio'});S.push({key:'dinero',name:'Gastos'});
+S.unshift({key:'inicio',name:'Inicio'});S.push({key:'dinero',name:'Gastos'},{key:'config',name:'Configuración'});
 const L=S.filter(s=>s.ph);let fin=null,sample=null;
 const $=id=>document.getElementById(id);
 let cur=S[0],data={},db=null,base='',ready={};
@@ -69,7 +71,7 @@ L.forEach(s=>data[s.key]={});
 function tabs(){
  $('tabs').replaceChildren(...S.map(s=>{const b=document.createElement('button');b.textContent=s.name;b.setAttribute('role','tab');b.setAttribute('aria-selected',s===cur);b.onclick=()=>{cur=s;$('f').reset();tabs();draw()};return b}));
  if(cur.ph){$('text').placeholder=cur.ph;$('extra').type=cur.type;$('extra').placeholder=cur.extra;$('extra').setAttribute('aria-label',cur.extra);$('extra').step='0.01'}
- $('hora').hidden=cur.key!=='tareas';$('f').hidden=$('list').hidden=$('msg').hidden=!cur.ph;$('home').hidden=cur.key!=='inicio';$('money').hidden=cur.key!=='dinero';
+ $('hora').hidden=cur.key!=='tareas';$('f').hidden=$('list').hidden=$('msg').hidden=!cur.ph;$('home').hidden=cur.key!=='inicio';$('money').hidden=cur.key!=='dinero';$('config').hidden=cur.key!=='config';
 }
 const eur=n=>n.toLocaleString('es-ES',{style:'currency',currency:'EUR'});
 function card(title,big,sub,go){const b=document.createElement('button');b.className='card';for(const[t,v]of[['span',title],['b',big],['small',sub]]){const e=document.createElement(t);e.textContent=v;b.append(e)}if(go)b.onclick=()=>{cur=S.find(s=>s.key===go);tabs();draw()};return b}
@@ -181,7 +183,7 @@ function speak(c,u){
 $('talk').onclick=async()=>{
  if(call){hang();return}
  if($('send').disabled)return;
- if(!localStorage.getItem('clavegemini')){$('reply').textContent='Primero pon tu clave de Gemini (botón de abajo).';return}
+ if(!localStorage.getItem('clavegemini')){$('reply').textContent='Primero pon tu clave de Gemini (en Configuración).';return}
  speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(' '));
  const ctx=new (window.AudioContext||window.webkitAudioContext)();ctx.resume();label('Conectando…');$('talk').disabled=true;
  try{
@@ -195,7 +197,7 @@ $('send').onclick=()=>{const t=$('say').value.trim();if(t)ask(t)};
 async function ask(said,audio,c){
  let ok=false;
  const out=$('reply');
- const k=localStorage.getItem('clavegemini');if(!k){out.textContent='Primero pon tu clave de Gemini (botón de abajo).';return}
+ const k=localStorage.getItem('clavegemini');if(!k){out.textContent='Primero pon tu clave de Gemini (en Configuración).';return}
  if(!ready.compras||!ready.tareas){out.textContent='Espera a que carguen las listas.';return}
  $('send').disabled=true;out.textContent='Pensando…';
  try{
@@ -230,7 +232,7 @@ async function gemini(k,audio,prompt){
  if(!r.ok)throw r.status;
  return JSON.parse((await r.json()).candidates[0].content.parts.map(p=>p.text||'').join(''));
 }
-$('key').onclick=()=>{$('ai').hidden=false;const k=prompt('Pega tu clave de Gemini');if(k&&k.trim())localStorage.setItem('clavegemini',k.trim())};
+$('key').onclick=()=>{const k=prompt('Pega tu clave de Gemini');if(k&&k.trim())localStorage.setItem('clavegemini',k.trim())};
 $('backup').onclick=async()=>{
  const f=new File([JSON.stringify({data,fin})],'copia-mis-listas.json',{type:'application/json'});
  if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]})}catch(e){}return}
@@ -241,7 +243,7 @@ $('restore').onchange=async e=>{
   const c=JSON.parse(await e.target.files[0].text());if(!c.data.compras||!c.data.tareas)throw 0;
   if(!confirm('Se sustituirá lo que hay ahora. ¿Seguir?'))return;
   data=c.data;fin=c.fin;localStorage.setItem('mislistas',JSON.stringify(data));localStorage.setItem('misgastos',JSON.stringify(fin));draw();
- }catch(x){$('reply').textContent='Ese archivo no es una copia de la app.'}
+ }catch(x){$('cmsg').textContent='Ese archivo no es una copia de la app.'}
 };
 (async()=>{
  tabs();
