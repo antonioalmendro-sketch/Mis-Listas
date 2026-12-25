@@ -40,6 +40,8 @@ h3{margin:22px 0 8px;font-size:18px}
 .row i{display:block;height:8px}.row i{background:var(--acc);border-radius:4px}
 .row i{margin-right:auto;flex:none}.head span+span{font-weight:600}
 nav{flex-wrap:wrap;row-gap:6px}
+.row.in i{background:#22d3ee}
+.review{position:fixed;inset:0;z-index:20;overflow:auto;background:var(--bg);padding:calc(20px + env(safe-area-inset-top,0px)) 16px calc(20px + env(safe-area-inset-bottom,0px))}.review .go{margin-bottom:10px}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script></head><body><main>
 <nav id="tabs" role="tablist"></nav>
@@ -76,14 +78,14 @@ function tabs(){
 const eur=n=>n.toLocaleString('es-ES',{style:'currency',currency:'EUR'});
 function card(title,big,sub,go){const b=document.createElement('button');b.className='card';for(const[t,v]of[['span',title],['b',big],['small',sub]]){const e=document.createElement(t);e.textContent=v;b.append(e)}if(go)b.onclick=()=>{cur=S.find(s=>s.key===go);tabs();draw()};return b}
 function el(tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e}
-function bar(label,value,max){const d=el('div','','row'),b=el('i','');b.style.width=Math.max(0,Math.min(100,value/max*100||0))+'%';const t=el('div','','head');t.append(el('span',label),el('span',eur(value)));d.append(t,b);return d}
-function dashboard(m,name){
- const d=fin[m],prev=Object.keys(fin).sort().filter(k=>k<m).slice(-12),n=prev.length;
- const avg=f=>n?prev.reduce((s,k)=>s+f(fin[k]),0)/n:0,ag=avg(x=>x.g),bal=d.i-d.g;
+function bar(label,value,max,cls){const d=el('div','','row '+(cls||'')),b=el('i','');b.style.width=Math.max(0,Math.min(100,value/max*100||0))+'%';const t=el('div','','head');t.append(el('span',label),el('span',eur(value)));d.append(t,b);return d}
+function dashboard(F,m,name){
+ const d=F[m],prev=Object.keys(F).sort().filter(k=>k<m).slice(-12),n=prev.length;
+ const avg=f=>n?prev.reduce((s,k)=>s+f(F[k]),0)/n:0,ag=avg(x=>x.g),bal=d.i-d.g;
  const out=[card('Balance de '+name,eur(bal),d.i?'Ahorras el '+Math.round(bal/d.i*100)+' % de lo que ingresas':'Sin ingresos este mes')];
  if(n)out.push(card('Frente a tu media de gasto',(d.g>ag?'+':'')+eur(d.g-ag),'Media de '+n+(n>1?' meses: ':' mes: ')+eur(ag)));
- const six=[...prev.slice(-5),m],top=Math.max(...six.map(k=>fin[k].g));
- out.push(el('h3','Gasto por mes'),...six.map(k=>bar(new Date(k+'-15').toLocaleDateString('es-ES',{month:'short',year:'2-digit'}),fin[k].g,top)));
+ const six=[...prev.slice(-5),m],top=Math.max(...six.map(k=>Math.max(F[k].g,F[k].i)));
+ out.push(el('h3','Ingresos y gastos por mes'),...six.flatMap(k=>{const t=new Date(k+'-15').toLocaleDateString('es-ES',{month:'short',year:'2-digit'});return[bar(t+' · ingresos',F[k].i,top,'in'),bar(t+' · gastos',F[k].g,top)]}));
  const cats=Object.entries(d.c).sort((a,b)=>b[1]-a[1]);
  out.push(el('h3','En qué se va en '+name),...cats.slice(0,6).map(([k,v])=>bar(k,v,cats[0][1])));
  const tips=[];
@@ -92,22 +94,49 @@ function dashboard(m,name){
  else if(d.i)tips.push('Este mes cierras en positivo. Puedes apartar parte de esos '+eur(bal)+' antes de que se gasten.');
  if(n)cats.map(([k,v])=>[k,v-avg(x=>x.c[k]||0)]).filter(x=>x[1]>20).sort((a,b)=>b[1]-a[1]).slice(0,3).forEach(([k,x])=>tips.push(k+': '+eur(x)+' por encima de tu media. Mira si ha sido algo puntual.'));
  if(cats[0])tips.push('Si recortas un 10 % en '+cats[0][0]+' cada mes, serían unos '+eur(cats[0][1]*1.2)+' al año.');
- const red=[...prev,m].filter(k=>fin[k].g>fin[k].i).length;
+ const red=[...prev,m].filter(k=>F[k].g>F[k].i).length;
  if(red)tips.push('En '+red+' de los últimos '+(n+1)+' meses el gasto superó a los ingresos.');
  out.push(el('h3','Sugerencias'),...tips.map(t=>el('div',t,'card')));
  return out;
 }
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}};
+let movs=load('mismovs',[]),cats=load('categorias',{g:[],i:[],acc:[]});
+function all(){
+ const F=JSON.parse(JSON.stringify(fin||{}));
+ for(const x of movs){const k=x.date.slice(0,7),d=F[k]=F[k]||{g:0,i:0,c:{}};d[x.t]+=x.amt;if(x.t==='g')d.c[x.cat]=(d.c[x.cat]||0)+x.amt}
+ return F;
+}
+function saveMovs(){localStorage.setItem('mismovs',JSON.stringify(movs));draw()}
+function review(x,n,total){
+ return new Promise(done=>{
+  const box=el('div','','review'),m=x.match,day=new Date(m.day*864e5).toLocaleDateString('es-ES',{timeZone:'UTC'});
+  const info=(title,text)=>{const d=el('div','','card');d.append(el('span',title),el('small',text));return d};
+  const btn=(t,v,cls)=>{const b=el('button',t,cls);b.onclick=()=>{box.remove();done(v)};return b};
+  box.append(el('h3','Duda '+n+' de '+total+': ¿es el mismo?'),
+   info('Apuntado en la app',eur(x.amt)+' · '+x.cat+' · '+x.date.split('-').reverse().join('/')+(x.com?' · '+x.com:'')),
+   info('En el Excel',eur(m.amt/100)+' · '+m.cat+' · '+day+(m.com?' · '+m.com:'')),
+   btn('Es el mismo: no apuntarlo',false,'go'),btn('Es otro distinto: apuntarlo',true,'card'));
+  document.body.append(box);
+ });
+}
+function added(){
+ if(!movs.length)return[];
+ return[el('h3','Apuntado en la app (toca para borrar)'),...movs.slice(-10).reverse().map(x=>{
+  const b=el('button',(x.t==='g'?'−':'+')+eur(x.amt)+' · '+x.cat+' · '+x.acc+' · '+x.date.split('-').reverse().join('/')+(x.com?' · '+x.com:''),'card');
+  b.onclick=()=>{if(confirm('¿Borrar este movimiento?')){movs=movs.filter(y=>y!==x);saveMovs()}};return b})];
+}
 function summary(){
+ const F=all();
  const pend=k=>Object.values(data[k]).filter(i=>!i.done);
  const c=pend('compras'),t=pend('tareas').sort((a,b)=>(a.extra||'9').localeCompare(b.extra||'9'));
  const cards=[card('Por comprar',ready.compras?c.length:'…',eur(c.reduce((s,i)=>s+(+i.extra||0),0))+' aprox.','compras'),
   card('Por hacer',ready.tareas?t.length:'…',t[0]?'Siguiente: '+t[0].text:'Nada pendiente','tareas')];
- const m=fin&&Object.keys(fin).sort().pop();let money=[card('Gastos','Sin datos','Sube tu Excel','dinero')];
- if(m){const d=fin[m],name=new Date(m+'-15').toLocaleDateString('es-ES',{month:'long',year:'numeric'});
+ const m=Object.keys(F).sort().pop();let money=[card('Gastos','Sin datos','Sube tu Excel','dinero')];
+ if(m){const d=F[m],name=new Date(m+'-15').toLocaleDateString('es-ES',{month:'long',year:'numeric'});
   cards.push(card('Gastado en '+name,eur(d.g),'Ingresos: '+eur(d.i),'dinero'));
-  money=dashboard(m,name);
+  money=dashboard(F,m,name);
  }else cards.push(card('Gastos','Sin datos','Sube tu Excel','dinero'));
- $('cards').replaceChildren(...cards);$('mcards').replaceChildren(...money);
+ $('cards').replaceChildren(...cards);$('mcards').replaceChildren(...money,...added());
 }
 function draw(){
  summary();if(!cur.ph)return;
@@ -201,8 +230,12 @@ async function ask(said,audio,c){
  if(!ready.compras||!ready.tareas){out.textContent='Espera a que carguen las listas.';return}
  $('send').disabled=true;out.textContent='Pensando…';
  try{
-  const r=await gemini(k,audio,'Hoy es '+new Date().toLocaleDateString('es-ES',{weekday:'long',year:'numeric',month:'2-digit',day:'2-digit'})+'. Gestionas dos listas: compras (extra = precio en euros) y tareas (extra = fecha AAAA-MM-DD, hora = HH:MM opcional). Listas actuales: '+JSON.stringify(data)+'. Conversación anterior: '+JSON.stringify(hist)+'. Petición: '+JSON.stringify(said)+'. Eres un asistente cercano: conversa con naturalidad, responde preguntas y, si falta un dato, pregúntalo. Usa acciones solo si te piden cambiar las listas. Responde solo JSON: {"oido":"lo que ha dicho la persona","acciones":[{"op":"add"|"done"|"delete","list":"compras"|"tareas","id":"solo para done o delete","text":"solo para add","extra":"opcional","hora":"opcional"}],"respuesta":"respuesta breve en español"}');
+  const r=await gemini(k,audio,'Hoy es '+new Date().toLocaleDateString('es-ES',{weekday:'long',year:'numeric',month:'2-digit',day:'2-digit'})+'. Gestionas dos listas: compras (extra = precio en euros) y tareas (extra = fecha AAAA-MM-DD, hora = HH:MM opcional). Listas actuales: '+JSON.stringify(data)+'. Conversación anterior: '+JSON.stringify(hist)+'. Petición: '+JSON.stringify(said)+'. Eres un asistente cercano: conversa con naturalidad, responde preguntas y, si falta un dato, pregúntalo. Usa acciones solo si te piden cambiar las listas o apuntar dinero. Para un gasto o ingreso usa op "mov" con tipo (gasto o ingreso), importe, categoria, cuenta y comentario. Antes de emitirlo pregunta categoría, cuenta y si quiere comentario, salvo lo que ya haya dicho; no lo emitas hasta tener las tres respuestas y emítelo una sola vez. Categorías y cuentas: '+JSON.stringify(cats)+'. Responde solo JSON: {"oido":"lo que ha dicho la persona","acciones":[{"op":"add"|"done"|"delete"|"mov","tipo":"","importe":0,"categoria":"","cuenta":"","comentario":"","list":"compras"|"tareas","id":"solo para done o delete","text":"solo para add","extra":"opcional","hora":"opcional"}],"respuesta":"respuesta breve en español"}');
   for(const a of r.acciones||[]){
+   if(a.op==='mov'){
+    const amt=Number(String(a.importe).replace(',','.')),n=new Date();
+    if(amt>0&&a.categoria&&a.cuenta){movs.push({t:a.tipo==='ingreso'?'i':'g',amt,cat:String(a.categoria),acc:String(a.cuenta),com:String(a.comentario||''),date:new Date(n-n.getTimezoneOffset()*6e4).toISOString().slice(0,10)});saveMovs()}
+    continue}
    if(!data[a.list])continue;
    if(a.op==='add'&&a.text)await save(Date.now()+'-'+Math.random().toString(36).slice(2,6),{text:String(a.text),extra:String(a.extra||''),hora:String(a.hora||''),done:false},a.list);
    else if(data[a.list][a.id])await save(a.id,a.op==='done'?{...data[a.list][a.id],done:true}:a.op==='delete'?null:data[a.list][a.id],a.list);
@@ -223,8 +256,20 @@ $('file').onchange=async e=>{
    if(!(r[0] instanceof Date))continue;const d=new Date(+r[0]+43200000),k=d.toISOString().slice(0,7),v=+r[3]||0;
    m[k]=m[k]||{g:0,i:0,c:{}};m[k][f]+=v;if(f==='g')m[k].c[r[1]]=(m[k].c[r[1]]||0)+v}
   if(!Object.keys(m).length)throw 0;
+  cats={g:[],i:[],acc:[]};
+  for(const[sh,f]of[['Gastos','g'],['Ingresos','i']]){const rows=XLSX.utils.sheet_to_json(wb.Sheets[sh],{header:1}).slice(2).filter(r=>r[0] instanceof Date);cats[f]=[...new Set(rows.map(r=>r[1]))];cats.acc=[...new Set([...cats.acc,...rows.map(r=>r[2])])]}
+  localStorage.setItem('categorias',JSON.stringify(cats));
   if(db)await db.doc(base.replace('/lists/','/finanzas')).set({months:m});else localStorage.setItem('misgastos',JSON.stringify(m));
-  fin=m;draw();$('fmsg').textContent='Gastos actualizados.';
+  const rows=[];
+  for(const[sh,f]of[['Gastos','g'],['Ingresos','i']])for(const r of XLSX.utils.sheet_to_json(wb.Sheets[sh],{header:1}).slice(2))if(r[0] instanceof Date)rows.push({t:f,cat:r[1],com:r[10]||'',amt:Math.round(r[3]*100),day:Math.floor((+r[0]+43200000)/864e5)});
+  const dup=movs.filter(x=>{const day=Date.parse(x.date)/864e5;
+   const found=rows.filter(r=>!r.used&&r.t===x.t&&r.amt===Math.round(x.amt*100)&&Math.abs(r.day-day)<=2).sort((a,b)=>Math.abs(a.day-day)-Math.abs(b.day-day))[0];
+   if(found){found.used=true;x.match=found}return !!found});
+  let msg='Gastos actualizados.';
+  const drop=[];
+  for(let n=0;n<dup.length;n++)if(!await review(dup[n],n+1,dup.length))drop.push(dup[n]);
+  if(dup.length){movs=movs.filter(x=>!drop.includes(x));movs.forEach(x=>delete x.match);localStorage.setItem('mismovs',JSON.stringify(movs));msg+=' Revisados '+dup.length+', descartados '+drop.length+'.'}
+  fin=m;draw();$('fmsg').textContent=msg;
  }catch(x){$('fmsg').textContent='No he podido leer el archivo. Sube el Excel exportado por Gestor de Gastos.'}
 };
 async function gemini(k,audio,prompt){
@@ -234,7 +279,7 @@ async function gemini(k,audio,prompt){
 }
 $('key').onclick=()=>{const k=prompt('Pega tu clave de Gemini');if(k&&k.trim())localStorage.setItem('clavegemini',k.trim())};
 $('backup').onclick=async()=>{
- const f=new File([JSON.stringify({data,fin})],'copia-mis-listas.json',{type:'application/json'});
+ const f=new File([JSON.stringify({data,fin,movs,cats})],'copia-mis-listas.json',{type:'application/json'});
  if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]})}catch(e){}return}
  const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();
 };
@@ -242,7 +287,7 @@ $('restore').onchange=async e=>{
  try{
   const c=JSON.parse(await e.target.files[0].text());if(!c.data.compras||!c.data.tareas)throw 0;
   if(!confirm('Se sustituirá lo que hay ahora. ¿Seguir?'))return;
-  data=c.data;fin=c.fin;localStorage.setItem('mislistas',JSON.stringify(data));localStorage.setItem('misgastos',JSON.stringify(fin));draw();
+  data=c.data;fin=c.fin;movs=c.movs||[];cats=c.cats||cats;localStorage.setItem('mismovs',JSON.stringify(movs));localStorage.setItem('categorias',JSON.stringify(cats));localStorage.setItem('mislistas',JSON.stringify(data));localStorage.setItem('misgastos',JSON.stringify(fin));draw();
  }catch(x){$('cmsg').textContent='Ese archivo no es una copia de la app.'}
 };
 (async()=>{
