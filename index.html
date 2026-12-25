@@ -52,10 +52,10 @@ nav{flex-wrap:wrap;row-gap:6px}
 <textarea id="say" rows="3" placeholder="Apunta zapatillas, 50 euros, y llamar al seguro el lunes"></textarea>
 <button class="go" id="send">Enviar</button></div><p id="reply" aria-live="polite"></p>
 </section>
-<section id="money"><div id="mcards"></div><label class="card">Actualizar con el Excel de Gestor de Gastos<input type="file" id="file" accept=".xlsx"></label><p id="fmsg"></p></section>
+<section id="money"><div id="acc"></div><div id="mcards"></div></section>
 <section id="config" hidden><button class="card" id="key">Poner o cambiar la clave de Gemini</button>
 <button class="card" id="backup">Guardar copia de seguridad</button>
-<label class="card">Recuperar una copia<input type="file" id="restore" accept=".json"></label><p id="cmsg"></p></section>
+<label class="card">Recuperar una copia<input type="file" id="restore" accept=".json"></label><label class="card">Actualizar con el Excel de Gestor de Gastos<input type="file" id="file" accept=".xlsx"></label><p id="fmsg"></p><button class="card" id="saldos">Ajustar saldos de las cuentas</button><button class="card" id="xls">Exportar movimientos a Excel</button><p id="cmsg"></p></section>
 <form id="f"><input id="text" autocomplete="off" required><input id="extra"><input id="hora" type="time" aria-label="Hora" hidden><button disabled id="add">Añadir</button></form>
 <ul id="list"></ul>
 <p id="msg">Cargando tus listas…</p>
@@ -146,12 +146,64 @@ function edit(x){
  btn('Cancelar','card',()=>box.remove());
  document.body.append(box);
 }
+let snap=load('saldos',null),tr=load('traspasos',[]);
+const names=()=>[...new Set([...Object.keys(snap?snap.bal:{}),...cats.acc])];
+function balances(){
+ const b={...snap.bal},add=(a,v)=>{if(a in b)b[a]+=v};
+ for(const x of[...movs.filter(x=>x.ts>snap.ts),...det.filter(x=>x.date>snap.date)])add(x.acc,x.t==='g'?-x.amt:x.amt);
+ for(const t of tr.filter(t=>t.ts>snap.ts)){add(t.from,-t.amt);add(t.to,t.amt)}
+ return b;
+}
+function sheet(title,fields,ok){
+ const box=el('div','','review'),f={};box.append(el('h3',title));
+ for(const[k,label,v,opts]of fields){
+  const l=el('label',label,'card'),i=document.createElement(opts?'select':'input');i.style.cssText='display:block;width:100%;font:inherit;padding:8px';
+  if(opts)i.append(...opts.map(o=>el('option',o)));else{i.type=k==='date'?'date':'text';if(k==='amt'||k[0]==='s')i.inputMode='decimal'}
+  i.value=v;l.append(i);box.append(l);f[k]=i}
+ const yes=el('button','Guardar','go'),no=el('button','Cancelar','card');
+ yes.onclick=()=>{const v={};for(const k in f)v[k]=f[k].value.trim();if(ok(v)===false)return alert('Revisa los datos.');box.remove();draw()};
+ no.onclick=()=>box.remove();box.append(yes,no);document.body.append(box);
+}
+const num=s=>{s=String(s).replace(/[^0-9,.-]/g,'');if(s.includes(','))s=s.replace(/\./g,'').replace(',','.');return s===''?NaN:Number(s)};
+function create(t){
+ const c=cats[t].length?cats[t]:['Sin categoría'],a=names().length?names():['Principal'];
+ sheet(t==='g'?'Nuevo gasto':'Nuevo ingreso',[['amt','Importe (€)',''],['cat','Categoría',c[0],c],['acc','Cuenta',a[0],a],['date','Fecha',today()],['com','Comentario','']],v=>{
+  const amt=num(v.amt);if(!(amt>0)||!v.date)return false;movs.push({...v,t,amt,ts:Date.now()});localStorage.setItem('mismovs',JSON.stringify(movs))});
+}
+function transfer(){
+ const a=names();if(a.length<2)return alert('Primero ajusta los saldos en Configuración.');
+ sheet('Traspaso entre cuentas',[['from','Desde',a[0],a],['to','Hacia',a[1],a],['amt','Importe (€)','']],v=>{
+  const amt=num(v.amt);if(!(amt>0)||v.from===v.to)return false;tr.push({from:v.from,to:v.to,amt,ts:Date.now()});localStorage.setItem('traspasos',JSON.stringify(tr))});
+}
+function accounts(){
+ const btn=(t,fn,cls)=>{const b=el('button',t,cls||'card');b.onclick=fn;return b};
+ const out=[];
+ if(snap){const b=balances();out.push(card('Total en cuentas',eur(Object.values(b).reduce((s,v)=>s+v,0)),''),...Object.entries(b).map(([k,v])=>{const c=btn('',null);c.append(el('span',k),el('b',eur(v)));return c}))}
+ else out.push(el('p','Pon tus saldos en Configuración para ver las cuentas.'));
+ out.push(btn('+ Gasto',()=>create('g'),'go'),btn('+ Ingreso',()=>create('i')),btn('⇄ Traspaso',transfer));
+ if(tr.length)out.push(btn('Deshacer último traspaso ('+tr[tr.length-1].from+' → '+tr[tr.length-1].to+', '+eur(tr[tr.length-1].amt)+')',()=>{if(confirm('¿Borrar ese traspaso?')){tr.pop();localStorage.setItem('traspasos',JSON.stringify(tr));draw()}}));
+ $('acc').replaceChildren(...out);
+}
+$('saldos').onclick=()=>{
+ const a=names().length?names():['Principal','Trade','Efectivo','Inversión'],now=snap?balances():{};
+ sheet('Saldos a día de hoy',a.map((n,i)=>['s'+i,n,n in now?now[n].toFixed(2).replace('.',','):'']),v=>{
+  const bal={};for(let i=0;i<a.length;i++){const x=v['s'+i]===''?0:num(v['s'+i]);if(isNaN(x))return false;bal[a[i]]=x}
+  snap={bal,date:today(),ts:Date.now()};localStorage.setItem('saldos',JSON.stringify(snap));$('cmsg').textContent='Saldos guardados.'});
+};
+$('xls').onclick=async()=>{
+ const wb=XLSX.utils.book_new();
+ for(const[t,n]of[['g','Gastos'],['i','Ingresos']])XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['Fecha','Categoría','Cuenta','Importe','Comentario'],...[...det,...movs].filter(x=>x.t===t).map(x=>[x.date,x.cat,x.acc,x.amt,x.com])]),n);
+ XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['Fecha','Desde','Hacia','Importe'],...tr.map(x=>[new Date(x.ts).toLocaleDateString('es-ES'),x.from,x.to,x.amt])]),'Traspasos');
+ const f=new File([XLSX.write(wb,{type:'array',bookType:'xlsx'})],'mis-gastos.xlsx');
+ if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]})}catch(e){}}else XLSX.writeFile(wb,f.name);
+};
 function added(){
  const k=today().slice(0,7),items=[...det,...movs].filter(x=>x.date.startsWith(k)).sort((a,b)=>b.date.localeCompare(a.date));
  return[el('h3','Movimientos de '+new Date(k+'-15').toLocaleDateString('es-ES',{month:'long'})+' (toca para modificar)'),...(items.length?items.map(x=>{
   const b=el('button',x.date.slice(8)+' · '+(x.t==='g'?'−':'+')+eur(x.amt)+' · '+x.cat+(x.com?' · '+x.com:''),'card');b.onclick=()=>edit(x);return b}):[el('p','Todavía no hay movimientos este mes.')])];
 }
 function summary(){
+ accounts();
  const F=all();
  const pend=k=>Object.values(data[k]).filter(i=>!i.done);
  const c=pend('compras'),t=pend('tareas').sort((a,b)=>(a.extra||'9').localeCompare(b.extra||'9'));
@@ -261,7 +313,7 @@ async function ask(said,audio,c){
   for(const a of r.acciones||[]){
    if(a.op==='mov'){
     const amt=Number(String(a.importe).replace(/[^0-9,.]/g,'').replace(',','.')),n=new Date();
-    if(amt>0){movs.push({t:a.tipo==='ingreso'?'i':'g',amt,cat:String(a.categoria||'Sin categoría'),acc:String(a.cuenta||'Principal'),com:String(a.comentario||''),date:new Date(n-n.getTimezoneOffset()*6e4).toISOString().slice(0,10)});saveMovs();saved.push('✅ Guardado: '+eur(amt)+' · '+(a.categoria||'Sin categoría')+' · '+new Date().toLocaleDateString('es-ES',{month:'long'}))}
+    if(amt>0){movs.push({ts:Date.now(),t:a.tipo==='ingreso'?'i':'g',amt,cat:String(a.categoria||'Sin categoría'),acc:String(a.cuenta||'Principal'),com:String(a.comentario||''),date:new Date(n-n.getTimezoneOffset()*6e4).toISOString().slice(0,10)});saveMovs();saved.push('✅ Guardado: '+eur(amt)+' · '+(a.categoria||'Sin categoría')+' · '+new Date().toLocaleDateString('es-ES',{month:'long'}))}
     continue}
    if(!data[a.list])continue;
    if(a.op==='add'&&a.text)await save(Date.now()+'-'+Math.random().toString(36).slice(2,6),{text:String(a.text),extra:String(a.extra||''),hora:String(a.hora||''),done:false},a.list);
@@ -299,7 +351,8 @@ $('file').onchange=async e=>{
   let msg='Gastos actualizados.';
   const drop=[];
   for(let n=0;n<dup.length;n++)if(!await review(dup[n],n+1,dup.length))drop.push(dup[n]);
-  if(dup.length){movs=movs.filter(x=>!drop.includes(x));movs.forEach(x=>delete x.match);localStorage.setItem('mismovs',JSON.stringify(movs));msg+=' Revisados '+dup.length+', descartados '+drop.length+'.'}
+  if(dup.length){if(snap){for(const x of drop)if(x.ts>snap.ts&&new Date(x.match.day*864e5).toISOString().slice(0,10)<=snap.date&&x.acc in snap.bal)snap.bal[x.acc]+=x.t==='g'?-x.amt:x.amt;localStorage.setItem('saldos',JSON.stringify(snap))}
+   movs=movs.filter(x=>!drop.includes(x));movs.forEach(x=>delete x.match);localStorage.setItem('mismovs',JSON.stringify(movs));msg+=' Revisados '+dup.length+', descartados '+drop.length+'.'}
   fin=all_m;draw();$('fmsg').textContent=msg;
  }catch(x){$('fmsg').textContent='No he podido leer el archivo. Sube el Excel exportado por Gestor de Gastos.'}
 };
@@ -310,7 +363,7 @@ async function gemini(k,audio,prompt){
 }
 $('key').onclick=()=>{const k=prompt('Pega tu clave de Gemini');if(k&&k.trim())localStorage.setItem('clavegemini',k.trim())};
 $('backup').onclick=async()=>{
- const f=new File([JSON.stringify({data,fin,movs,cats,det})],'copia-mis-listas.json',{type:'application/json'});
+ const f=new File([JSON.stringify({data,fin,movs,cats,det,snap,tr})],'copia-mis-listas.json',{type:'application/json'});
  if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]})}catch(e){}return}
  const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();
 };
@@ -318,7 +371,7 @@ $('restore').onchange=async e=>{
  try{
   const c=JSON.parse(await e.target.files[0].text());if(!c.data.compras||!c.data.tareas)throw 0;
   if(!confirm('Se sustituirá lo que hay ahora. ¿Seguir?'))return;
-  data=c.data;fin=c.fin;det=c.det||[];localStorage.setItem('detalle',JSON.stringify(det));movs=c.movs||[];cats=c.cats||cats;localStorage.setItem('mismovs',JSON.stringify(movs));localStorage.setItem('categorias',JSON.stringify(cats));localStorage.setItem('mislistas',JSON.stringify(data));localStorage.setItem('misgastos',JSON.stringify(fin));draw();
+  data=c.data;fin=c.fin;snap=c.snap||null;tr=c.tr||[];localStorage.setItem('saldos',JSON.stringify(snap));localStorage.setItem('traspasos',JSON.stringify(tr));det=c.det||[];localStorage.setItem('detalle',JSON.stringify(det));movs=c.movs||[];cats=c.cats||cats;localStorage.setItem('mismovs',JSON.stringify(movs));localStorage.setItem('categorias',JSON.stringify(cats));localStorage.setItem('mislistas',JSON.stringify(data));localStorage.setItem('misgastos',JSON.stringify(fin));draw();
  }catch(x){$('cmsg').textContent='Ese archivo no es una copia de la app.'}
 };
 (async()=>{
