@@ -44,11 +44,21 @@ nav{flex-wrap:wrap;row-gap:6px}
 .review{position:fixed;inset:0;z-index:20;overflow:auto;background:var(--bg);padding:calc(20px + env(safe-area-inset-top,0px)) 16px calc(20px + env(safe-area-inset-bottom,0px))}.review .go{margin-bottom:10px}
 .track{position:relative;height:18px;margin:3px 0}.row .track i{position:absolute;left:0;top:0;height:18px;background:#7fd8ee}.row .track i.exp{top:5px;height:8px;background:var(--acc)}.neg{color:#e11d48}
 .sub{display:flex;gap:8px;margin-bottom:12px}.sub button{flex:1;font:600 16px system-ui;padding:10px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--ink)}.sub [aria-selected=true]{background:var(--acc);color:var(--on)}.pie{width:190px;height:190px;border-radius:50%;margin:8px auto 14px;-webkit-mask:radial-gradient(circle,#0000 52px,#000 53px);mask:radial-gradient(circle,#0000 52px,#000 53px)}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:15;margin:0;gap:0;flex-wrap:nowrap;background:var(--card);border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom,0px))}
+nav button{flex:1;min-width:0;border:0;padding:4px 0;font:600 11px system-ui;border-radius:12px}nav button::before{content:attr(data-i);display:block;font-size:20px}
+nav button[aria-selected=true]{color:var(--acc);background:var(--bg)}
+main{padding-bottom:90px}
+body.inicio{overflow:hidden}.inicio main{padding-top:10px}
+#cards{display:grid;grid-template-columns:1fr 1fr;gap:8px}#cards .card{margin:0;padding:10px}#cards b{font-size:20px}#cards small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#agbox{margin:8px 0}#agbox b{font-size:17px;display:flex;justify-content:space-between}#agref{border:0;background:none;color:var(--acc);font-size:20px}
+.ev{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}
+#type{background:none;border:0;text-align:center;padding:6px;margin:0;color:var(--soft)}
+#reply{max-height:2.8em;overflow:auto;margin:4px 0;font-size:15px}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script></head><body><main>
 <nav id="tabs" role="tablist"></nav>
 <section id="home"><div id="cards"></div>
-<div class="card"><b>Agenda</b><div id="agenda"></div><button class="card" id="agrun">1. Leer mi calendario</button><button class="card" id="agpaste">2. Pegar aquí</button></div>
+<div class="card" id="agbox"><b>Agenda <button id="agref" aria-label="Actualizar">↻</button></b><div id="agenda"></div></div>
 <button class="go" id="talk">Hablar con la IA</button><button class="card" id="type">Prefiero escribir</button>
 <div id="ai" hidden>
 <textarea id="say" rows="3" placeholder="Apunta zapatillas, 50 euros, y llamar al seguro el lunes"></textarea>
@@ -57,7 +67,7 @@ nav{flex-wrap:wrap;row-gap:6px}
 <section id="money"><div id="acc"></div><div id="movs"></div></section>
 <section id="config" hidden><button class="card" id="key">Poner o cambiar la clave de Gemini</button>
 <button class="card" id="backup">Guardar copia de seguridad</button>
-<label class="card">Recuperar una copia<input type="file" id="restore" accept=".json"></label><label class="card">Actualizar con el Excel de Gestor de Gastos<input type="file" id="file" accept=".xlsx"></label><p id="fmsg"></p><button class="card" id="saldos">Ajustar saldos de las cuentas</button><button class="card" id="xls">Exportar movimientos a Excel</button><p id="cmsg"></p></section>
+<label class="card">Recuperar una copia<input type="file" id="restore" accept=".json"></label><label class="card">Actualizar con el Excel de Gestor de Gastos<input type="file" id="file" accept=".xlsx"></label><p id="fmsg"></p><button class="card" id="gcal">Conectar Google Calendar</button><button class="card" id="saldos">Ajustar saldos de las cuentas</button><button class="card" id="xls">Exportar movimientos a Excel</button><p id="cmsg"></p></section>
 <section id="stats" hidden><div class="sub"><button id="s1">Saldos</button><button id="s2">Gráficas</button></div><div id="bal"></div><div id="mcards"></div></section>
 <form id="f"><input id="text" autocomplete="off" required><input id="extra"><input id="hora" type="time" aria-label="Hora" hidden><button disabled id="add">Añadir</button></form>
 <ul id="list"></ul>
@@ -75,7 +85,7 @@ const $=id=>document.getElementById(id);
 let cur=S[0],data={},db=null,base='',ready={};
 L.forEach(s=>data[s.key]={});
 function tabs(){
- $('tabs').replaceChildren(...S.map(s=>{const b=document.createElement('button');b.textContent=s.name;b.setAttribute('role','tab');b.setAttribute('aria-selected',s===cur);b.onclick=()=>{cur=s;$('f').reset();tabs();draw()};return b}));
+ $('tabs').replaceChildren(...S.map(s=>{const b=document.createElement('button');b.textContent=s.key==='config'?'Ajustes':s.name;b.dataset.i={inicio:'🏠',compras:'🛍️',tareas:'✅',dinero:'💶',finanzas:'📊',config:'⚙️'}[s.key];b.setAttribute('role','tab');b.setAttribute('aria-selected',s===cur);b.onclick=()=>{cur=s;$('f').reset();tabs();draw()};return b}));
  if(cur.ph){$('text').placeholder=cur.ph;$('extra').type=cur.type;$('extra').placeholder=cur.extra;$('extra').setAttribute('aria-label',cur.extra);$('extra').step='0.01'}
  $('hora').hidden=cur.key!=='tareas';$('f').hidden=$('list').hidden=$('msg').hidden=!cur.ph;$('home').hidden=cur.key!=='inicio';$('money').hidden=cur.key!=='dinero';$('config').hidden=cur.key!=='config';$('stats').hidden=cur.key!=='finanzas';
 }
@@ -241,7 +251,8 @@ function summary(){
   cards.push(card('Gastado en '+name,eur(d.g),'Ingresos: '+eur(d.i),'dinero'));
   money=dashboard(F,m,name);
  }else cards.push(card('Gastos','Sin datos','Sube tu Excel','dinero'));
- $('cards').replaceChildren(...cards);$('mcards').replaceChildren(...money,...(money.length>1?extra(F):[]));$('movs').replaceChildren(...added());
+ if(snap){const s=balances();delete s['Inversión'];cards.push(card('Saldo total',eur(Object.values(s).reduce((x,v)=>x+v,0)),'','finanzas'))}
+ $('cards').replaceChildren(...cards);document.body.classList.toggle('inicio',cur.key==='inicio');$('mcards').replaceChildren(...money,...(money.length>1?extra(F):[]));$('movs').replaceChildren(...added());
 }
 function draw(){
  summary();if(!cur.ph)return;
@@ -287,9 +298,11 @@ function hang(msg){
 }
 const S_=d=>({type:'STRING',description:d});
 const TOOLS=[{functionDeclarations:[
+ {name:'crear_evento',description:'Crea un evento de una hora en Google Calendar, tras confirmarlo con la persona',parameters:{type:'OBJECT',properties:{titulo:S_('título'),inicio:S_('AAAA-MM-DDTHH:MM')},required:['titulo','inicio']}},
  {name:'listas',description:'Añade, marca como hecho o borra en las listas',parameters:{type:'OBJECT',properties:{op:S_('add, done o delete'),list:S_('compras o tareas'),id:S_('id para done o delete'),text:S_('texto para add'),extra:S_('precio en compras, fecha AAAA-MM-DD en tareas'),hora:S_('HH:MM')},required:['op','list']}},
  {name:'apuntar_dinero',description:'Apunta un gasto o ingreso',parameters:{type:'OBJECT',properties:{tipo:S_('gasto o ingreso'),importe:{type:'NUMBER'},categoria:S_('categoría'),cuenta:S_('cuenta'),comentario:S_('comentario')},required:['tipo','importe','categoria','cuenta']}}]}];
 async function run(name,a){
+ if(name==='crear_evento')return await calendar({titulo:String(a.titulo),inicio:String(a.inicio)});
  if(name==='apuntar_dinero'){
   const amt=Number(a.importe);if(!(amt>0))return 'Importe no válido';
   movs.push({ts:Date.now(),t:a.tipo==='ingreso'?'i':'g',amt,cat:String(a.categoria),acc:String(a.cuenta),com:String(a.comentario||''),date:today()});saveMovs();return 'Guardado';
@@ -337,14 +350,20 @@ function connectLive(c,key,models){
 function showAgenda(){
  let a;try{a=JSON.parse(localStorage.getItem('agenda'))}catch(e){}
  const items=a?a.text.split('\n').filter(t=>t.trim()):[];
- $('agenda').replaceChildren(...(items.length?items.map(t=>el('div',t)):[el('small','Sin eventos cargados.')]),...(a?[el('small','Actualizado el '+a.date.split('-').reverse().join('/'))]:[]));
+ $('agenda').replaceChildren(...(items.length?items.slice(0,4).map(t=>el('div',t,'ev')):[el('small','Sin eventos cargados.')]));
 }
-$('agrun').onclick=()=>{location.href='shortcuts://run-shortcut?name=Agenda'};
-$('agpaste').onclick=async()=>{
- let text;try{text=await navigator.clipboard.readText()}catch(e){text=prompt('Pega aquí tu agenda')}
- if(text===null||text===undefined)return;
- localStorage.setItem('agenda',JSON.stringify({text:text.slice(0,3000),date:today()}));showAgenda();
-};
+async function calendar(params){
+ const url=localStorage.getItem('gcal');if(!url)return 'Calendario sin conectar';
+ try{
+  const u=new URL(url);for(const k in params||{})u.searchParams.set(k,params[k]);
+  const r=await(await fetch(u)).json();if(r.error)throw 0;
+  localStorage.setItem('agenda',JSON.stringify({text:r.text,date:today()}));showAgenda();return params?'Evento creado':'ok';
+ }catch(e){$('agenda').prepend(el('small','No se ha podido conectar con el calendario.'));return 'Error del calendario'}
+}
+$('agref').onclick=()=>calendar();
+$('gcal').onclick=()=>{const u=prompt('Pega la dirección de tu mensajero, terminada en ?k=tu-clave');if(u&&u.trim().startsWith('https://script.google.com/')){localStorage.setItem('gcal',u.trim());$('cmsg').textContent='Calendario conectado.';calendar()}else if(u)$('cmsg').textContent='Esa dirección no es válida.'};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)calendar()});
+calendar();
 showAgenda();
 $('talk').onclick=async()=>{
  if(call){hang();return}
