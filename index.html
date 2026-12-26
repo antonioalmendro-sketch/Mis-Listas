@@ -3,7 +3,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Mis listas">
-<link rel="apple-touch-icon" href="icon.png?v=3">
+<link rel="apple-touch-icon" href="icon.png?v=4">
 <title>Mis listas</title>
 <meta name="claude:search" content="App de listas para el móvil con inicio, resumen de gastos, un asistente de IA y dos listas: cosas a comprar, con precio aproximado, y cosas que hacer, con fecha. Se añaden, marcan y borran elementos.">
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap" rel="stylesheet">
@@ -48,8 +48,8 @@ nav{position:fixed;left:0;right:0;bottom:0;z-index:15;margin:0;gap:0;flex-wrap:n
 nav button{flex:1;min-width:0;border:0;padding:4px 0;font:600 11px system-ui;border-radius:12px}nav button::before{content:attr(data-i);display:block;font-size:20px}
 nav button[aria-selected=true]{color:var(--acc);background:var(--bg)}
 main{padding-bottom:90px}
-body.inicio{overflow:hidden}.inicio main{padding-top:10px}
-#cards{display:grid;grid-template-columns:1fr 1fr;gap:8px}#cards .card{margin:0;padding:10px}#cards b{font-size:20px}#cards small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.inicio main{padding-top:10px}
+#cards{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}#cards .card{min-width:0;overflow:hidden;margin:0;padding:10px}#cards b{font-size:20px}#cards small,#cards b,#cards span{overflow-wrap:anywhere}
 #agbox{margin:8px 0}#agbox b{font-size:17px;display:flex;justify-content:space-between}#agref{border:0;background:none;color:var(--acc);font-size:20px}
 .ev{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}
 #type{background:none;border:0;text-align:center;padding:6px;margin:0;color:var(--soft)}
@@ -57,6 +57,7 @@ body.inicio{overflow:hidden}.inicio main{padding-top:10px}
 .titulo{text-align:center;font-size:30px;font-weight:800;margin:14px 0 18px}.titulo span{color:var(--acc)}
 .filtros{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}.filtros>*{font:inherit;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);min-width:0}#qx{grid-column:1/-1}.titulo span{color:var(--acc)}nav button{font-size:10px}
 #agenda{max-height:max(96px,calc(100dvh - 640px));overflow-y:auto;-webkit-overflow-scrolling:touch}
+.ev{white-space:normal;overflow:visible;border-left:5px solid transparent;padding-left:8px;margin-bottom:5px;line-height:1.3}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script></head><body><main>
 <nav id="tabs" role="tablist"></nav>
@@ -386,14 +387,14 @@ function connectLive(c,key,models){
 function showAgenda(){
  let a;try{a=JSON.parse(localStorage.getItem('agenda'))}catch(e){}
  const items=a?a.text.split('\n').filter(t=>t.trim()):[];
- $('agenda').replaceChildren(...(items.length?items.map(t=>el('div',t,'ev')):[el('small','Sin eventos cargados.')]));
+ $('agenda').replaceChildren(...(items.length?items.map((t,n)=>{const d=el('div',t,'ev');d.style.borderLeftColor=a.colors&&a.colors[n]||'transparent';return d}):[el('small','Sin eventos cargados.')]));
 }
 async function calendar(params){
  const url=localStorage.getItem('gcal');if(!url)return 'Calendario sin conectar';
  try{
   const u=new URL(url);for(const k in params||{})u.searchParams.set(k,params[k]);
   const r=await(await fetch(u)).json();if(r.error)throw 0;
-  localStorage.setItem('agenda',JSON.stringify({text:r.text,date:today()}));showAgenda();return params?'Evento creado':'ok';
+  localStorage.setItem('agenda',JSON.stringify({text:r.text,colors:r.colors,date:today()}));showAgenda();return params?'Evento creado':'ok';
  }catch(e){$('agenda').prepend(el('small','No se ha podido conectar con el calendario.'));return 'Error del calendario'}
 }
 $('agref').onclick=()=>calendar();
