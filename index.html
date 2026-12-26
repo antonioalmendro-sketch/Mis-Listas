@@ -3,7 +3,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Mis listas">
-<link rel="apple-touch-icon" href="icon.png?v=2">
+<link rel="apple-touch-icon" href="icon.png?v=3">
 <title>Mis listas</title>
 <meta name="claude:search" content="App de listas para el móvil con inicio, resumen de gastos, un asistente de IA y dos listas: cosas a comprar, con precio aproximado, y cosas que hacer, con fecha. Se añaden, marcan y borran elementos.">
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap" rel="stylesheet">
@@ -43,19 +43,22 @@ nav{flex-wrap:wrap;row-gap:6px}
 .row.in i{background:#22d3ee}
 .review{position:fixed;inset:0;z-index:20;overflow:auto;background:var(--bg);padding:calc(20px + env(safe-area-inset-top,0px)) 16px calc(20px + env(safe-area-inset-bottom,0px))}.review .go{margin-bottom:10px}
 .track{position:relative;height:18px;margin:3px 0}.row .track i{position:absolute;left:0;top:0;height:18px;background:#7fd8ee}.row .track i.exp{top:5px;height:8px;background:var(--acc)}.neg{color:#e11d48}
+.sub{display:flex;gap:8px;margin-bottom:12px}.sub button{flex:1;font:600 16px system-ui;padding:10px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--ink)}.sub [aria-selected=true]{background:var(--acc);color:var(--on)}.pie{width:190px;height:190px;border-radius:50%;margin:8px auto 14px;-webkit-mask:radial-gradient(circle,#0000 52px,#000 53px);mask:radial-gradient(circle,#0000 52px,#000 53px)}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script></head><body><main>
 <nav id="tabs" role="tablist"></nav>
 <section id="home"><div id="cards"></div>
+<div class="card"><b>Agenda</b><div id="agenda"></div><button class="card" id="agrun">1. Leer mi calendario</button><button class="card" id="agpaste">2. Pegar aquí</button></div>
 <button class="go" id="talk">Hablar con la IA</button><button class="card" id="type">Prefiero escribir</button>
 <div id="ai" hidden>
 <textarea id="say" rows="3" placeholder="Apunta zapatillas, 50 euros, y llamar al seguro el lunes"></textarea>
 <button class="go" id="send">Enviar</button></div><p id="reply" aria-live="polite"></p>
 </section>
-<section id="money"><div id="acc"></div><div id="mcards"></div></section>
+<section id="money"><div id="acc"></div><div id="movs"></div></section>
 <section id="config" hidden><button class="card" id="key">Poner o cambiar la clave de Gemini</button>
 <button class="card" id="backup">Guardar copia de seguridad</button>
 <label class="card">Recuperar una copia<input type="file" id="restore" accept=".json"></label><label class="card">Actualizar con el Excel de Gestor de Gastos<input type="file" id="file" accept=".xlsx"></label><p id="fmsg"></p><button class="card" id="saldos">Ajustar saldos de las cuentas</button><button class="card" id="xls">Exportar movimientos a Excel</button><p id="cmsg"></p></section>
+<section id="stats" hidden><div class="sub"><button id="s1">Saldos</button><button id="s2">Gráficas</button></div><div id="bal"></div><div id="mcards"></div></section>
 <form id="f"><input id="text" autocomplete="off" required><input id="extra"><input id="hora" type="time" aria-label="Hora" hidden><button disabled id="add">Añadir</button></form>
 <ul id="list"></ul>
 <p id="msg">Cargando tus listas…</p>
@@ -66,7 +69,7 @@ const S=[
 {key:'compras',name:'Comprar',ph:'¿Qué quieres comprar?',type:'number',extra:'Precio aprox. (€)',show:v=>v+' €'},
 {key:'tareas',name:'Hacer',ph:'¿Qué tienes que hacer?',type:'date',extra:'Fecha',show:v=>v.split('-').reverse().join('/')}
 ];
-S.unshift({key:'inicio',name:'Inicio'});S.push({key:'dinero',name:'Gastos'},{key:'config',name:'Configuración'});
+S.unshift({key:'inicio',name:'Inicio'});S.push({key:'dinero',name:'Gastos'},{key:'finanzas',name:'Finanzas'},{key:'config',name:'Configuración'});
 const L=S.filter(s=>s.ph);let fin=null,sample=null;
 const $=id=>document.getElementById(id);
 let cur=S[0],data={},db=null,base='',ready={};
@@ -74,7 +77,7 @@ L.forEach(s=>data[s.key]={});
 function tabs(){
  $('tabs').replaceChildren(...S.map(s=>{const b=document.createElement('button');b.textContent=s.name;b.setAttribute('role','tab');b.setAttribute('aria-selected',s===cur);b.onclick=()=>{cur=s;$('f').reset();tabs();draw()};return b}));
  if(cur.ph){$('text').placeholder=cur.ph;$('extra').type=cur.type;$('extra').placeholder=cur.extra;$('extra').setAttribute('aria-label',cur.extra);$('extra').step='0.01'}
- $('hora').hidden=cur.key!=='tareas';$('f').hidden=$('list').hidden=$('msg').hidden=!cur.ph;$('home').hidden=cur.key!=='inicio';$('money').hidden=cur.key!=='dinero';$('config').hidden=cur.key!=='config';
+ $('hora').hidden=cur.key!=='tareas';$('f').hidden=$('list').hidden=$('msg').hidden=!cur.ph;$('home').hidden=cur.key!=='inicio';$('money').hidden=cur.key!=='dinero';$('config').hidden=cur.key!=='config';$('stats').hidden=cur.key!=='finanzas';
 }
 const eur=n=>n.toLocaleString('es-ES',{style:'currency',currency:'EUR'});
 function card(title,big,sub,go){const b=document.createElement('button');b.className='card';for(const[t,v]of[['span',title],['b',big],['small',sub]]){const e=document.createElement(t);e.textContent=v;b.append(e)}if(go)b.onclick=()=>{cur=S.find(s=>s.key===go);tabs();draw()};return b}
@@ -147,7 +150,7 @@ function edit(x){
  document.body.append(box);
 }
 let snap=load('saldos',null),tr=load('traspasos',[]);
-const names=()=>[...new Set([...Object.keys(snap?snap.bal:{}),...cats.acc])];
+const names=()=>[...new Set([...Object.keys(snap?snap.bal:{}),...cats.acc])].filter(n=>n!=='Inversión');
 function balances(){
  const b={...snap.bal},add=(a,v)=>{if(a in b)b[a]+=v};
  for(const x of[...movs.filter(x=>x.ts>snap.ts),...det.filter(x=>x.date>snap.date)])add(x.acc,x.t==='g'?-x.amt:x.amt);
@@ -175,17 +178,41 @@ function transfer(){
  sheet('Traspaso entre cuentas',[['from','Desde',a[0],a],['to','Hacia',a[1],a],['amt','Importe (€)','']],v=>{
   const amt=num(v.amt);if(!(amt>0)||v.from===v.to)return false;tr.push({from:v.from,to:v.to,amt,ts:Date.now()});localStorage.setItem('traspasos',JSON.stringify(tr))});
 }
+function addCat(){
+ sheet('Categoría nueva',[['tipo','Para','Gastos',['Gastos','Ingresos']],['name','Nombre','']],v=>{
+  const t=v.tipo==='Gastos'?'g':'i';if(!v.name)return false;if(!cats[t].includes(v.name))cats[t].push(v.name);localStorage.setItem('categorias',JSON.stringify(cats))});
+}
+let tab='s1';
+for(const id of['s1','s2'])$(id).onclick=()=>{tab=id;draw()};
+function extra(F){
+ const y=today().slice(0,4),ks=Object.keys(F).filter(k=>k.startsWith(y)).sort(),sum=f=>ks.reduce((s,k)=>s+F[k][f],0),out=[el('h3','Año '+y)];
+ out.push(card('Ahorro del año',eur(sum('i')-sum('g')),'Ingresos '+eur(sum('i'))+' · Gastos '+eur(sum('g'))));
+ const c={};for(const k of ks)for(const[n,v]of Object.entries(F[k].c))c[n]=(c[n]||0)+v;
+ let top=Object.entries(c).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);
+ if(top.length){
+  const rest=top.slice(5).reduce((s,x)=>s+x[1],0);top=top.slice(0,5);if(rest)top.push(['Resto',rest]);
+  const all=top.reduce((s,x)=>s+x[1],0),col=['#1652f0','#22d3ee','#8b5cf6','#f43f8e','#f59e0b','#94a3b8'];let at=0;
+  const pie=el('div','','pie');pie.style.background='conic-gradient('+top.map((x,i)=>col[i]+' '+at+'% '+(at+=x[1]/all*100)+'%').join(',')+')';
+  out.push(el('h3','Reparto del gasto'),pie,...top.map(([n,v],i)=>{const d=el('div','● '+n+' · '+Math.round(v/all*100)+' % · '+eur(v));d.style.color=col[i];return d}));
+  let acc=0;const run=ks.map(k=>[k,acc+=F[k].i-F[k].g]),max=Math.max(1,...run.map(x=>Math.abs(x[1])));
+  out.push(el('h3','Ahorro acumulado'),...run.map(([k,v])=>bar(new Date(k+'-15').toLocaleDateString('es-ES',{month:'long'}),v,max)));
+ }
+ return out;
+}
 function accounts(){
+ $('bal').hidden=tab!=='s1';$('mcards').hidden=tab!=='s2';for(const id of['s1','s2'])$(id).setAttribute('aria-selected',id===tab);
  const btn=(t,fn,cls)=>{const b=el('button',t,cls||'card');b.onclick=fn;return b};
  const out=[];
- if(snap){const b=balances();out.push(card('Total en cuentas',eur(Object.values(b).reduce((s,v)=>s+v,0)),''),...Object.entries(b).map(([k,v])=>{const c=btn('',null);c.append(el('span',k),el('b',eur(v)));return c}))}
- else out.push(el('p','Pon tus saldos en Configuración para ver las cuentas.'));
- out.push(btn('+ Gasto',()=>create('g'),'go'),btn('+ Ingreso',()=>create('i')),btn('⇄ Traspaso',transfer));
+const bl=[];
+ if(snap){const b=balances();delete b['Inversión'];bl.push(card('Total en cuentas',eur(Object.values(b).reduce((s,v)=>s+v,0)),''),...Object.entries(b).map(([k,v])=>{const c=btn('',null);c.append(el('span',k),el('b',eur(v)));return c}))}
+ else bl.push(el('p','Pon tus saldos en Configuración para ver las cuentas.'));
+ $('bal').replaceChildren(...bl);
+ out.push(btn('+ Gasto',()=>create('g'),'go'),btn('+ Ingreso',()=>create('i')),btn('⇄ Traspaso',transfer),btn('+ Categoría nueva',addCat));
  if(tr.length)out.push(btn('Deshacer último traspaso ('+tr[tr.length-1].from+' → '+tr[tr.length-1].to+', '+eur(tr[tr.length-1].amt)+')',()=>{if(confirm('¿Borrar ese traspaso?')){tr.pop();localStorage.setItem('traspasos',JSON.stringify(tr));draw()}}));
  $('acc').replaceChildren(...out);
 }
 $('saldos').onclick=()=>{
- const a=names().length?names():['Principal','Trade','Efectivo','Inversión'],now=snap?balances():{};
+ const a=names().length?names():['Principal','Trade','Efectivo'],now=snap?balances():{};
  sheet('Saldos a día de hoy',a.map((n,i)=>['s'+i,n,n in now?now[n].toFixed(2).replace('.',','):'']),v=>{
   const bal={};for(let i=0;i<a.length;i++){const x=v['s'+i]===''?0:num(v['s'+i]);if(isNaN(x))return false;bal[a[i]]=x}
   snap={bal,date:today(),ts:Date.now()};localStorage.setItem('saldos',JSON.stringify(snap));$('cmsg').textContent='Saldos guardados.'});
@@ -214,7 +241,7 @@ function summary(){
   cards.push(card('Gastado en '+name,eur(d.g),'Ingresos: '+eur(d.i),'dinero'));
   money=dashboard(F,m,name);
  }else cards.push(card('Gastos','Sin datos','Sube tu Excel','dinero'));
- $('cards').replaceChildren(...cards);$('mcards').replaceChildren(...money,...added());
+ $('cards').replaceChildren(...cards);$('mcards').replaceChildren(...money,...(money.length>1?extra(F):[]));$('movs').replaceChildren(...added());
 }
 function draw(){
  summary();if(!cur.ph)return;
@@ -253,51 +280,82 @@ $('type').onclick=()=>{$('ai').hidden=false;$('say').focus()};
 let hist=[],call=null;
 const label=t=>$('talk').textContent=t;
 function hang(msg){
- if(!call)return;const c=call;call=null;clearInterval(c.timer);
- if(c.rec&&c.rec.state!=='inactive')c.rec.stop();
- c.st.getTracks().forEach(t=>t.stop());c.ctx.close();speechSynthesis.cancel();label('Hablar con la IA');
- if(msg)$('reply').textContent=msg;
+ if(!call)return;const c=call;call=null;
+ try{c.ws.close()}catch(e){}
+ if(c.node)c.node.disconnect();if(c.st)c.st.getTracks().forEach(t=>t.stop());c.ctx.close();
+ label('Hablar con la IA');if(msg)$('reply').textContent=msg;
 }
-function listen(c){
- if(call!==c)return;
- const parts=[],rec=c.rec=new MediaRecorder(c.st),buf=new Uint8Array(c.an.fftSize),start=Date.now();let heard=0,last=0;
- rec.ondataavailable=e=>parts.push(e.data);
- rec.onstop=()=>{
-  clearInterval(c.timer);if(call!==c)return;
-  const type=rec.mimeType.split(';')[0]||'audio/mp4',r=new FileReader();label('Pensando… toca para colgar');
-  r.onload=async()=>{if(call!==c)return;const ok=await ask('(audio adjunto)',{inlineData:{mimeType:type,data:r.result.split(',')[1]}},c);if(!ok&&call===c)hang()};
-  r.readAsDataURL(new Blob(parts,{type}));
+const S_=d=>({type:'STRING',description:d});
+const TOOLS=[{functionDeclarations:[
+ {name:'listas',description:'Añade, marca como hecho o borra en las listas',parameters:{type:'OBJECT',properties:{op:S_('add, done o delete'),list:S_('compras o tareas'),id:S_('id para done o delete'),text:S_('texto para add'),extra:S_('precio en compras, fecha AAAA-MM-DD en tareas'),hora:S_('HH:MM')},required:['op','list']}},
+ {name:'apuntar_dinero',description:'Apunta un gasto o ingreso',parameters:{type:'OBJECT',properties:{tipo:S_('gasto o ingreso'),importe:{type:'NUMBER'},categoria:S_('categoría'),cuenta:S_('cuenta'),comentario:S_('comentario')},required:['tipo','importe','categoria','cuenta']}}]}];
+async function run(name,a){
+ if(name==='apuntar_dinero'){
+  const amt=Number(a.importe);if(!(amt>0))return 'Importe no válido';
+  movs.push({ts:Date.now(),t:a.tipo==='ingreso'?'i':'g',amt,cat:String(a.categoria),acc:String(a.cuenta),com:String(a.comentario||''),date:today()});saveMovs();return 'Guardado';
+ }
+ if(!data[a.list])return 'Lista desconocida';
+ if(a.op==='add'&&a.text){await save(Date.now()+'-'+Math.random().toString(36).slice(2,6),{text:String(a.text),extra:String(a.extra||''),hora:String(a.hora||''),done:false},a.list);return 'Añadido'}
+ if(!data[a.list][a.id])return 'No encontrado';
+ await save(a.id,a.op==='done'?{...data[a.list][a.id],done:true}:null,a.list);return 'Hecho';
+}
+const b64=u=>{let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode(...u.subarray(i,i+8192));return btoa(s)};
+function connectLive(c,key,models){
+ const ws=c.ws=new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key='+encodeURIComponent(key));
+ let ready=false,sources=[],at=0,you='',ai='';
+ ws.onopen=()=>ws.send(JSON.stringify({setup:{model:'models/'+models[0],generationConfig:{responseModalities:['AUDIO']},inputAudioTranscription:{},outputAudioTranscription:{},tools:TOOLS,systemInstruction:{parts:[{text:'Eres un asistente cercano. Habla siempre en español de España, breve. Hoy es '+today()+'. Listas actuales: '+JSON.stringify(data)+'. Agenda de los próximos días: '+(localStorage.getItem('agenda')||'sin cargar')+'. Categorías y cuentas: '+JSON.stringify(cats)+'. Antes de apuntar dinero pregunta categoría, cuenta y si quiere comentario, salvo lo que ya haya dicho. No digas que algo está guardado sin usar la herramienta.'}]}}}));
+ ws.onmessage=async e=>{
+  const m=JSON.parse(typeof e.data==='string'?e.data:await e.data.text());if(call!==c)return;
+  if(m.setupComplete){
+   ready=true;label('En llamada… toca para colgar');
+   const src=c.ctx.createMediaStreamSource(c.st),node=c.node=c.ctx.createScriptProcessor(4096,1,1),step=c.ctx.sampleRate/16000;
+   node.onaudioprocess=ev=>{
+    if(ws.readyState!==1)return;const x=ev.inputBuffer.getChannelData(0),out=new Int16Array(Math.floor(x.length/step));
+    for(let i=0;i<out.length;i++)out[i]=Math.max(-1,Math.min(1,x[Math.floor(i*step)]))*32767;
+    ws.send(JSON.stringify({realtimeInput:{audio:{data:b64(new Uint8Array(out.buffer)),mimeType:'audio/pcm;rate=16000'}}}));
+   };
+   src.connect(node);node.connect(c.ctx.destination);
+  }
+  if(m.toolCall){const res=[];for(const f of m.toolCall.functionCalls){res.push({id:f.id,name:f.name,response:{result:await run(f.name,f.args||{})}})}ws.send(JSON.stringify({toolResponse:{functionResponses:res}}))}
+  const s=m.serverContent;if(!s)return;
+  if(s.interrupted){sources.forEach(x=>x.stop());sources=[];at=0}
+  for(const p of s.modelTurn?.parts||[])if(p.inlineData){
+   const raw=atob(p.inlineData.data),buf=c.ctx.createBuffer(1,raw.length/2,24000),ch=buf.getChannelData(0);
+   for(let i=0;i<ch.length;i++){let v=raw.charCodeAt(2*i)|raw.charCodeAt(2*i+1)<<8;ch[i]=(v>32767?v-65536:v)/32768}
+   const q=c.ctx.createBufferSource();q.buffer=buf;q.connect(c.ctx.destination);at=Math.max(at,c.ctx.currentTime);q.start(at);at+=buf.duration;sources.push(q);q.onended=()=>sources=sources.filter(y=>y!==q);
+  }
+  if(s.inputTranscription)you+=s.inputTranscription.text||'';
+  if(s.outputTranscription){ai+=s.outputTranscription.text||'';$('reply').textContent=(you?'Tú: '+you+' — ':'')+ai}
+  if(s.turnComplete){you='';ai=''}
  };
- rec.start();label('Te escucho… toca para colgar');
- c.timer=setInterval(()=>{
-  c.an.getByteTimeDomainData(buf);const vol=Math.sqrt(buf.reduce((s,v)=>s+(v-128)**2,0)/buf.length),now=Date.now();
-  if(vol>6){heard++;last=now}
-  if(heard>2&&(now-last>1500||now-start>30000))rec.stop();
-  else if(heard<=2&&now-start>12000)hang('He colgado porque no te oía.');
- },100);
+ ws.onclose=e=>{
+  if(call!==c||c.ws!==ws)return;
+  if(!ready&&models.length>1)connectLive(c,key,models.slice(1));
+  else hang('La llamada se ha cortado ('+e.code+(e.reason?': '+e.reason:'')+').');
+ };
 }
-const session=t=>{try{navigator.audioSession.type=t}catch(e){}};
-const mic=()=>{session('play-and-record');return navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})};
-function connect(c,st){c.st=st;c.an=c.ctx.createAnalyser();c.ctx.createMediaStreamSource(st).connect(c.an)}
-function speak(c,u){
- c.st.getTracks().forEach(t=>t.stop());session('playback');
- u.lang='es-ES';const v=speechSynthesis.getVoices().find(v=>v.lang==='es-ES');if(v)u.voice=v;
- let done=false;
- const next=async()=>{if(done||call!==c)return;done=true;clearTimeout(t);try{const st=await mic();if(call!==c){st.getTracks().forEach(t=>t.stop());return}connect(c,st);listen(c)}catch(e){hang('No puedo volver a usar el micrófono.')}};
- const t=setTimeout(next,4000+u.text.length*90);
- u.onend=u.onerror=next;c.u=u;speechSynthesis.speak(u);speechSynthesis.resume();
+function showAgenda(){
+ let a;try{a=JSON.parse(localStorage.getItem('agenda'))}catch(e){}
+ const items=a?a.text.split('\n').filter(t=>t.trim()):[];
+ $('agenda').replaceChildren(...(items.length?items.map(t=>el('div',t)):[el('small','Sin eventos cargados.')]),...(a?[el('small','Actualizado el '+a.date.split('-').reverse().join('/'))]:[]));
 }
+$('agrun').onclick=()=>{location.href='shortcuts://run-shortcut?name=Agenda'};
+$('agpaste').onclick=async()=>{
+ let text;try{text=await navigator.clipboard.readText()}catch(e){text=prompt('Pega aquí tu agenda')}
+ if(text===null||text===undefined)return;
+ localStorage.setItem('agenda',JSON.stringify({text:text.slice(0,3000),date:today()}));showAgenda();
+};
+showAgenda();
 $('talk').onclick=async()=>{
  if(call){hang();return}
- if($('send').disabled)return;
- if(!localStorage.getItem('clavegemini')){$('reply').textContent='Primero pon tu clave de Gemini (en Configuración).';return}
- speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(' '));
- const ctx=new (window.AudioContext||window.webkitAudioContext)();ctx.resume();label('Conectando…');$('talk').disabled=true;
+ const key=localStorage.getItem('clavegemini');if(!key){$('reply').textContent='Primero pon tu clave de Gemini (en Configuración).';return}
+ try{navigator.audioSession.type='play-and-record'}catch(e){}
+ const ctx=new (window.AudioContext||window.webkitAudioContext)();ctx.resume();const c=call={ctx};label('Conectando… toca para colgar');$('reply').textContent='';
  try{
-  const st=await mic();
-  call={ctx};connect(call,st);$('reply').textContent='';listen(call);
- }catch(e){ctx.close();call=null;label('Hablar con la IA');$('reply').textContent='No puedo usar el micrófono. Revisa el permiso o escribe.'}
- $('talk').disabled=false;
+  const st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
+  if(call!==c){st.getTracks().forEach(t=>t.stop());return}
+  c.st=st;connectLive(c,key,['gemini-live-1','gemini-3.1-flash-live-preview']);
+ }catch(e){hang('No puedo usar el micrófono. Revisa el permiso o escribe.')}
 };
 document.addEventListener('visibilitychange',()=>{if(document.hidden)hang()});
 $('send').onclick=()=>{const t=$('say').value.trim();if(t)ask(t)};
