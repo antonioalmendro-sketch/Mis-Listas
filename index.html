@@ -56,6 +56,7 @@ body.inicio{overflow:hidden}.inicio main{padding-top:10px}
 #reply{max-height:2.8em;overflow:auto;margin:4px 0;font-size:15px}
 .titulo{text-align:center;font-size:30px;font-weight:800;margin:14px 0 18px}.titulo span{color:var(--acc)}
 .filtros{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}.filtros>*{font:inherit;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);min-width:0}#qx{grid-column:1/-1}.titulo span{color:var(--acc)}nav button{font-size:10px}
+#agenda{max-height:max(96px,calc(100dvh - 640px));overflow-y:auto;-webkit-overflow-scrolling:touch}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script></head><body><main>
 <nav id="tabs" role="tablist"></nav>
@@ -299,7 +300,7 @@ function draw(){
   x.textContent='Borrar';x.onclick=()=>save(id,null);
   if(it.hora){const s=document.createElement('small');s.textContent='A las '+it.hora;t.append(s)}
   li.append(c,t);
-  if(cur.key==='tareas'&&(it.extra||it.hora)){const b=document.createElement('button');b.textContent='🔔 Avisar';b.onclick=()=>remind(id,it);li.append(b)}
+  if(cur.key==='tareas'&&(it.extra||it.hora)&&!localStorage.getItem('gcal')){const b=document.createElement('button');b.textContent='🔔 Avisar';b.onclick=()=>remind(id,it);li.append(b)}
   li.append(x);return li}));
  if(ready[cur.key]) $('msg').textContent=(items.length?'':'La lista está vacía. Añade lo primero arriba. ')+(db?'':'Se guarda solo en este dispositivo.');
 }
@@ -312,6 +313,7 @@ function remind(id,it){
  location.href='data:text/calendar;charset=utf-8,'+encodeURIComponent(ics);
 }
 async function save(id,v,k=cur.key){
+ if(k==='tareas'&&localStorage.getItem('gcal'))calendar(v&&!v.done&&v.extra?{tid:id,titulo:v.text,inicio:v.extra+'T'+(v.hora||'09:00')}:{tid:id});
  if(v) data[k][id]=v; else delete data[k][id];
  draw();
  try{
@@ -384,7 +386,7 @@ function connectLive(c,key,models){
 function showAgenda(){
  let a;try{a=JSON.parse(localStorage.getItem('agenda'))}catch(e){}
  const items=a?a.text.split('\n').filter(t=>t.trim()):[];
- $('agenda').replaceChildren(...(items.length?items.slice(0,4).map(t=>el('div',t,'ev')):[el('small','Sin eventos cargados.')]));
+ $('agenda').replaceChildren(...(items.length?items.map(t=>el('div',t,'ev')):[el('small','Sin eventos cargados.')]));
 }
 async function calendar(params){
  const url=localStorage.getItem('gcal');if(!url)return 'Calendario sin conectar';
