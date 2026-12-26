@@ -54,10 +54,11 @@ body.inicio{overflow:hidden}.inicio main{padding-top:10px}
 .ev{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}
 #type{background:none;border:0;text-align:center;padding:6px;margin:0;color:var(--soft)}
 #reply{max-height:2.8em;overflow:auto;margin:4px 0;font-size:15px}
+.titulo{text-align:center;font-size:30px;font-weight:800;margin:14px 0 18px}.titulo span{color:var(--acc)}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script></head><body><main>
 <nav id="tabs" role="tablist"></nav>
-<section id="home"><div id="cards"></div>
+<section id="home"><h1 class="titulo">La App de <span>Mendro</span></h1><div id="cards"></div>
 <div class="card" id="agbox"><b>Agenda <button id="agref" aria-label="Actualizar">↻</button></b><div id="agenda"></div></div>
 <button class="go" id="talk">Hablar con la IA</button><button class="card" id="type">Prefiero escribir</button>
 <div id="ai" hidden>
