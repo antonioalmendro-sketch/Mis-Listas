@@ -275,6 +275,19 @@ function query(){
 }
 for(const id of['qt','qc','qy','qm'])$(id).onchange=query;
 $('qx').oninput=query;
+let tiempo={big:'…',sub:'Buscando tu ubicación'};
+function weather(){
+ const fail=sub=>{tiempo={big:'—',sub};draw()};
+ if(!navigator.geolocation)return fail('No disponible');
+ navigator.geolocation.getCurrentPosition(async p=>{
+  try{
+   const r=await(await fetch('https://api.open-meteo.com/v1/forecast?latitude='+p.coords.latitude.toFixed(2)+'&longitude='+p.coords.longitude.toFixed(2)+'&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1')).json();
+   const c=r.current.weather_code,icon=c===0?'☀️':c<=2?'⛅':c===3?'☁️':c<=48?'🌫️':c<=67?'🌧️':c<=77?'❄️':c<=82?'🌦️':c<=86?'❄️':'⛈️',d=r.daily;
+   tiempo={big:icon+' '+Math.round(r.current.temperature_2m)+'°',sub:Math.round(d.temperature_2m_min[0])+'° / '+Math.round(d.temperature_2m_max[0])+'° · lluvia '+d.precipitation_probability_max[0]+' %'};draw();
+  }catch(e){fail('Toca para reintentar')}
+ },()=>fail('Permite la ubicación y toca'),{maximumAge:18e5,timeout:15000});
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)weather()});
 function summary(){
  query();accounts();
  const F=all();
@@ -284,10 +297,10 @@ function summary(){
   card('Por hacer',ready.tareas?t.length:'…',t[0]?'Siguiente: '+t[0].text:'Nada pendiente','tareas')];
  const now=today().slice(0,7),m=F[now]?now:Object.keys(F).sort().pop();let money=[card('Gastos','Sin datos','Sube tu Excel','dinero')];
  if(m){const d=F[m],name=new Date(m+'-15').toLocaleDateString('es-ES',{month:'long',year:'numeric'});
-  cards.push(card('Gastado en '+name,eur(d.g),'Ingresos: '+eur(d.i),'dinero'));
+  cards.push(card('Gastado en '+name,eur(d.g),'','dinero'));
   money=dashboard(F,m,name);
  }else cards.push(card('Gastos','Sin datos','Sube tu Excel','dinero'));
- if(snap){const s=balances();delete s['Inversión'];cards.push(card('Saldo total',eur(Object.values(s).reduce((x,v)=>x+v,0)),'','finanzas'))}
+ const w=card('El tiempo',tiempo.big,tiempo.sub);w.onclick=weather;cards.push(w);
  $('cards').replaceChildren(...cards);document.body.classList.toggle('inicio',cur.key==='inicio');$('mcards').replaceChildren(...money,...(money.length>1?extra(F):[]));$('movs').replaceChildren(...added());
 }
 function draw(){
@@ -401,6 +414,7 @@ $('agref').onclick=()=>calendar();
 $('gcal').onclick=()=>{const u=prompt('Pega la dirección de tu mensajero, terminada en ?k=tu-clave');if(u&&u.trim().startsWith('https://script.google.com/')){localStorage.setItem('gcal',u.trim());$('cmsg').textContent='Calendario conectado.';calendar()}else if(u)$('cmsg').textContent='Esa dirección no es válida.'};
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)calendar()});
 calendar();
+weather();
 showAgenda();
 $('talk').onclick=async()=>{
  if(call){hang();return}
