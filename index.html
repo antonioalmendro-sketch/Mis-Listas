@@ -350,7 +350,7 @@ function summary(){
   cards.push(card('Gastado en '+name,eur(d.g),'','dinero'));
   money=dashboard(F,m,name);
  }else cards.push(card('Gastos','Sin datos','Sube tu Excel','dinero'));
- const w=card('El tiempo',tiempo.big,tiempo.sub);w.onclick=weather;cards.push(w);
+ const w=card('El tiempo',tiempo.big,tiempo.sub);w.onclick=()=>{if(tiempo.big==='—')weather();else location.href='weather://'};cards.push(w);
  $('cards').replaceChildren(...cards);document.body.classList.toggle('inicio',cur.key==='inicio');$('mcards').replaceChildren(...money,...(money.length>1?extra(F):[]));$('movs').replaceChildren(...added());
 }
 function draw(){
