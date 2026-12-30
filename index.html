@@ -68,6 +68,7 @@ nav button{font-size:13px;padding:5px 0}nav button::before{font-size:25px;line-h
 main{padding-bottom:160px}
 .row.warn i{background:#f59e0b}.row.over i{background:#e11d48}#pres .row{margin-bottom:14px}
 nav{grid-template-columns:repeat(5,minmax(0,1fr))}
+a.link{display:block;color:var(--acc);padding:6px 0;overflow-wrap:anywhere}summary{padding:8px 0;font-weight:600}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script></head><body><main>
 <nav id="tabs" role="tablist"></nav>
@@ -79,6 +80,7 @@ nav{grid-template-columns:repeat(5,minmax(0,1fr))}
 <textarea id="say" rows="3" placeholder="Apunta zapatillas, 50 euros, y llamar al seguro el lunes"></textarea>
 <button class="go" id="send">Enviar</button></div><p id="reply" aria-live="polite"></p>
 </section>
+<div class="sub" id="gsub" hidden><button id="g1">Apuntar</button><button id="g2">Consulta</button></div>
 <section id="money"><div id="acc"></div><div id="movs"></div></section>
 <section id="config" hidden><button class="card" id="key">Poner o cambiar la clave de Gemini</button>
 <button class="card" id="backup">Guardar copia de seguridad</button>
@@ -88,7 +90,7 @@ nav{grid-template-columns:repeat(5,minmax(0,1fr))}
 <section id="diary" hidden><div class="sub"><button id="d1">Julen</button><button id="d2">Mendro</button></div><input type="date" id="dd"><div id="dl"></div></section>
 <form id="f"><input id="text" autocomplete="off" required><input id="extra"><input id="hora" type="time" aria-label="Hora" hidden><button disabled id="add">Añadir</button></form>
 <ul id="list"></ul>
-<section id="venc" hidden></section><section id="more" hidden><div class="sub"><button id="m1">Cumples</button><button id="m2">Viajes</button><button id="m3">Coche</button></div><div id="ml"></div></section>
+<div class="sub" id="esub" hidden><button id="e1">Cumples</button><button id="e2">Vencimientos</button></div><section id="venc" hidden></section><section id="more" hidden><div class="sub"><button id="m1">Cumples</button><button id="m2" hidden>Viajes</button><button id="m3">Coche</button></div><div id="ml"></div></section>
 <p id="msg">Cargando tus listas…</p>
 </main>
 <script>
@@ -97,14 +99,15 @@ const S=[
 {key:'compras',name:'Comprar',ph:'¿Qué quieres comprar?',type:'number',extra:'Precio aprox. (€)',show:v=>v+' €'},
 {key:'tareas',name:'Hacer',ph:'¿Qué tienes que hacer?',type:'date',extra:'Fecha',show:v=>v.split('-').reverse().join('/')}
 ];
-S.unshift({key:'inicio',name:'Inicio'});S.push({key:'dinero',name:'Gastos'},{key:'finanzas',name:'Finanzas'},{key:'consulta',name:'Consulta'},{key:'diario',name:'Diario'},{key:'mas',name:'Más'},{key:'config',name:'Configuración'});
+S.unshift({key:'inicio',name:'Inicio'});S.push({key:'dinero',name:'Gastos'},{key:'finanzas',name:'Finanzas'},{key:'diario',name:'Diario'},{key:'viajes',name:'Viajes'},{key:'coche',name:'Coche'},{key:'mas',name:'Más'},{key:'config',name:'Configuración'});
+const orden=['inicio','compras','tareas','dinero','finanzas','viajes','coche','diario','mas','config'];S.sort((a,b)=>orden.indexOf(a.key)-orden.indexOf(b.key));
 const L=S.filter(s=>s.ph);let fin=null,sample=null;
 const $=id=>document.getElementById(id);
 let cur=S[0],data={},db=null,base='',ready={};
 L.forEach(s=>data[s.key]={});
 function tabs(){
  $('tt').hidden=cur.key==='inicio';$('tt').replaceChildren(({tareas:'Tareas',config:'Ajustes'}[cur.key]||cur.name)+' ',el('span','Mendro'));
- $('tabs').replaceChildren(...S.map(s=>{const b=document.createElement('button');b.textContent=s.key==='config'?'Ajustes':s.name;b.dataset.i={inicio:'🏠',compras:'🛍️',tareas:'✅',dinero:'💶',finanzas:'📊',consulta:'🔎',diario:'🙂',mas:'✨',config:'⚙️'}[s.key];b.setAttribute('role','tab');b.setAttribute('aria-selected',s===cur);b.onclick=()=>{cur=s;$('f').reset();tabs();draw()};return b}));
+ $('tabs').replaceChildren(...S.map(s=>{const b=document.createElement('button');b.textContent=s.key==='config'?'Ajustes':s.name;b.dataset.i={inicio:'🏠',compras:'🛍️',tareas:'✅',dinero:'💶',finanzas:'📊',consulta:'🔎',diario:'🙂',mas:'📌',coche:'🚗',viajes:'✈️',config:'⚙️'}[s.key];b.setAttribute('role','tab');b.setAttribute('aria-selected',s===cur);b.onclick=()=>{cur=s;$('f').reset();tabs();draw()};return b}));
  if(cur.ph){$('text').placeholder=cur.ph;$('extra').type=cur.type;$('extra').placeholder=cur.extra;$('extra').setAttribute('aria-label',cur.extra);$('extra').step='0.01'}
  $('hora').hidden=cur.key!=='tareas';$('f').hidden=$('list').hidden=$('msg').hidden=!cur.ph;$('home').hidden=cur.key!=='inicio';$('money').hidden=cur.key!=='dinero';$('config').hidden=cur.key!=='config';$('stats').hidden=cur.key!=='finanzas';$('query').hidden=cur.key!=='consulta';$('diary').hidden=cur.key!=='diario';
 }
@@ -174,11 +177,15 @@ function edit(x){
   const l=el('label',label,'card'),i=el('textarea'===k?k:'input','');i.type=type;i.step='0.01';i.value=x[k]||'';i.style.cssText='width:100%;font:inherit;padding:8px';l.append(i);box.append(l);f[k]=i}
  const btn=(t,cls,fn)=>{const b=el('button',t,cls);b.onclick=fn;box.append(b)};
  const finish=next=>{
+  const acc=x.acc,before=snap?balances()[acc]:undefined;
+  if(snap){const baked=y=>mine?!(y.ts>snap.ts):y.date<=snap.date;
+   for(const[y,s]of[[x,-1],[next,1]]){if(!y||!baked(y))continue;const k=Object.keys(snap.bal).find(n=>n.trim().toLowerCase()===String(y.acc).trim().toLowerCase());if(k)snap.bal[k]=Math.round((snap.bal[k]+s*(y.t==='g'?-y.amt:y.amt))*100)/100}
+   localStorage.setItem('saldos',JSON.stringify(snap))}
   if(mine)movs=next?movs.map(y=>y===x?next:y):movs.filter(y=>y!==x);
-  else{
-   if(snap){for(const[y,s]of[[x,-1],[next,1]])if(y&&y.date<=snap.date&&y.acc in snap.bal)snap.bal[y.acc]=Math.round((snap.bal[y.acc]+s*(y.t==='g'?-y.amt:y.amt))*100)/100;localStorage.setItem('saldos',JSON.stringify(snap))}
-   apply(x,-1);if(next)apply(next,1);det=next?det.map(y=>y===x?next:y):det.filter(y=>y!==x)}
-  box.remove();store()};
+  else{apply(x,-1);if(next)apply(next,1);det=next?det.map(y=>y===x?next:y):det.filter(y=>y!==x)}
+  box.remove();store();
+  if(snap){const after=balances()[acc];alert(after===undefined?'La cuenta «'+acc+'» no está en tus saldos, así que no cambia ninguno.':'Saldo de '+acc+': '+eur(before)+' → '+eur(after))}
+  else alert('No hay saldos guardados: ponlos en Ajustes.')};
  btn('Guardar cambios','go',()=>{const amt=Number(f.amt.value);if(!(amt>0)||!f.date.value)return alert('Revisa el importe y la fecha.');finish({...x,amt,cat:f.cat.value.trim()||'Sin categoría',acc:f.acc.value.trim(),date:f.date.value,com:f.com.value.trim()})});
  btn('Borrar','card',()=>{if(confirm('¿Borrar este movimiento?'))finish(null)});
  btn('Cancelar','card',()=>box.remove());
@@ -196,7 +203,7 @@ function sheet(title,fields,ok){
  const box=el('div','','review'),f={};box.append(el('h3',title));
  for(const[k,label,v,opts]of fields){
   const l=el('label',label,'card'),i=document.createElement(opts?'select':'input');i.style.cssText='display:block;width:100%;font:inherit;padding:8px';
-  if(opts)i.append(...opts.map(o=>el('option',o)));else{i.type=k==='date'||k==='end'?'date':'text';if(k==='amt'||k[0]==='s')i.inputMode='decimal'}
+  if(opts)i.append(...opts.map(o=>el('option',o)));else{i.type=k==='date'||k==='end'?'date':'text';if(['amt','km','litres','kwh','price','before','after','budget'].includes(k)||/^s\d/.test(k))i.inputMode='decimal'}
   i.value=v;l.append(i);box.append(l);f[k]=i}
  const yes=el('button','Guardar','go'),no=el('button','Cancelar','card');
  yes.onclick=()=>{const v={};for(const k in f)v[k]=f[k].value.trim();if(ok(v)===false)return alert('Revisa los datos.');box.remove();draw()};
@@ -288,8 +295,12 @@ function added(){
 function fill(id,all,list,label){
  const s=$(id),v=s.value,o=new Option(all,'');s.replaceChildren(o,...list.map(x=>new Option(label?label(x):x,x)));s.value=list.includes(v)?v:'';
 }
+let gt='g1';
+for(const id of['g1','g2'])$(id).onclick=()=>{gt=id;draw()};
 function query(){
- if(cur.key!=='consulta')return;
+ const g=cur.key==='dinero';$('gsub').hidden=!g;$('money').hidden=!g||gt!=='g1';$('query').hidden=!g||gt!=='g2';
+ for(const id of['g1','g2'])$(id).setAttribute('aria-selected',id===gt);
+ if(!g||gt!=='g2')return;
  const rows=[...det,...movs].filter(x=>x.t===$('qt').value),uniq=a=>[...new Set(a)].sort();
  fill('qc','Todas las categorías',uniq(rows.map(x=>x.cat)));
  fill('qy','Todos los años',uniq(rows.map(x=>x.date.slice(0,4))).reverse());
@@ -384,7 +395,10 @@ function editVenc(v){
   const item={id:v?v.id:'v'+Date.now(),name:x.name,date:x.date,rep:x.rep,notice:parseInt(x.notice)};
   venc=[...venc.filter(y=>y!==v),item];saveVenc();syncVenc()});
 }
+let em='e1';
+for(const id of['e1','e2'])$(id).onclick=()=>{em=id;draw()};
 function vencimientos(){
+ $('esub').hidden=cur.key!=='mas';for(const id of['e1','e2'])$(id).setAttribute('aria-selected',id===em);
  const out=[el('h3','Vencimientos')];
  const btn=(t,fn,cls)=>{const b=el('button',t,cls||'card');b.onclick=fn;return b};
  for(const v of[...venc].sort((a,b)=>a.date.localeCompare(b.date))){
@@ -400,7 +414,7 @@ function vencimientos(){
   box.append(row);out.push(box);
  }
  out.push(btn('+ Añadir vencimiento',()=>editVenc(),'go'));
- $('venc').replaceChildren(...out);$('venc').hidden=cur.key!=='tareas';
+ $('venc').replaceChildren(...out);$('venc').hidden=cur.key!=='mas'||em!=='e2';
 }
 let ex=load('extras',{cumple:[],viajes:[],coche:[]}),mt='m1';
 const saveEx=()=>{localStorage.setItem('extras',JSON.stringify(ex));draw()};
@@ -420,37 +434,60 @@ function form(list,title,fields,v,after){
   if(after&&after(item)===false)return false;saveEx();syncBdays()});
 }
 const editBday=v=>form('cumple',v?'Cambiar cumpleaños':'Nuevo cumpleaños',[['name','Nombre',''],['date','Fecha de nacimiento',today()],['ideas','Ideas de regalo',''],['given','Regalos que ya hice','']],v&&Object.assign(v,{sync:''}));
-const editTrip=v=>form('viajes',v?'Cambiar viaje':'Nuevo viaje',[['name','Destino (úsalo en el comentario de los gastos)',''],['date','Salida',today()],['end','Vuelta',today()],['budget','Presupuesto (€)',''],['book','Reservas y localizadores',''],['pack','Maleta (separa con comas)','']],v);
+const editTrip=v=>form('viajes',v?'Cambiar viaje':'Nuevo viaje',[['name','Destino (úsalo en el comentario de los gastos)',''],['date','Salida',today()],['end','Vuelta',today()],['budget','Presupuesto (€)',''],['flight','Vuelos (enlaces o localizador)',''],['hotel','Alojamiento (enlaces)',''],['tickets','Entradas (enlaces)',''],['book','Otros enlaces y notas',''],['plan','Plan del viaje (separa días con ;)',''],['pack','Maleta (separa con comas)','']],v);
 function editCar(v){
  const no='No apuntar',g=[no,...cats.g],a=names().length?names():['Principal'];
  const f=[['date','Fecha',today()],['type','Qué es','Repostaje',['Repostaje','Revisión','Reparación','ITV','Seguro','Otro']],['amt','Importe (€)',''],['km','Kilómetros del coche',''],['litres','Litros (solo repostaje)',''],['note','Nota','']];
  if(!v)f.push(['cat','Apuntar en gastos como',no,g],['acc','Desde la cuenta',a.includes('Principal')?'Principal':a[0],a]);
  form('coche',v?'Cambiar apunte':'Nuevo apunte del coche',f,v,x=>{if(!v&&x.cat!==no&&num(x.amt)>0){movs.push({t:'g',amt:num(x.amt),cat:x.cat,acc:x.acc,com:'Coche: '+x.type,date:x.date,ts:Date.now()});localStorage.setItem('mismovs',JSON.stringify(movs))}});
 }
+let bat=load('bateria',{kwh:'',price:''});
+function editBat(){sheet('Batería y luz',[['kwh','Capacidad útil de la batería (kWh)',bat.kwh],['price','Precio de la luz el mes pasado (€/kWh)',bat.price]],x=>{if(!(num(x.kwh)>0&&num(x.price)>0))return false;bat=x;localStorage.setItem('bateria',JSON.stringify(x))})}
+function editCharge(v){
+ if(!(num(bat.kwh)>0))return editBat();
+ sheet(v?'Cambiar carga':'Nueva carga eléctrica',[['date','Fecha',v?v.date:today()],['before','% antes de enchufar',v?v.before:''],['after','% al desenchufar',v?v.after:'100'],['price','Precio €/kWh',v?v.price:bat.price],['km','Kilómetros del coche',v?v.km:''],['ev','Km en eléctrico desde la carga anterior (opcional)',v?v.ev||'':'']],x=>{
+  const a=num(x.before),b=num(x.after),p=num(x.price);if(!(a>=0&&b>a&&b<=100&&p>0))return false;
+  const kwh=num(bat.kwh)*(b-a)/100*1.1,item={...v,...x,id:v?v.id:Date.now(),type:'Carga',kwh:Math.round(kwh*100)/100,amt:(kwh*p).toFixed(2).replace('.',',')};
+  if(v)ex.coche[ex.coche.indexOf(v)]=item;else ex.coche.push(item);saveEx()});
+}
 function more(){
- $('more').hidden=cur.key!=='mas';if(cur.key!=='mas')return;
+ const trip=cur.key==='viajes';$('more').hidden=!['viajes','coche','mas'].includes(cur.key)||(cur.key==='mas'&&em==='e2');if($('more').hidden)return;
+ const view=trip?'m2':cur.key==='coche'?'m3':'m1';$('more').querySelector('.sub').hidden=true;
  for(const id of['m1','m2','m3'])$(id).setAttribute('aria-selected',id===mt);
  const out=[],btn=(t,fn,cls)=>{const b=el('button',t,cls||'card');b.onclick=fn;return b};
  const item=(list,v,title,lines,edit)=>{const box=el('div','','card'),row=el('div','','sub');box.append(el('b',title),...lines.filter(Boolean).map(t=>el('small',t)));
   row.append(btn('Cambiar',()=>edit(v),''),btn('Borrar',()=>{if(confirm('¿Borrar?')){if(list==='cumple'&&localStorage.getItem('gcal'))calendar({tid:'c'+v.id});ex[list]=ex[list].filter(y=>y!==v);saveEx()}},''));box.append(row);return box};
- if(mt==='m1'){
+ if(view==='m1'){
   out.push(btn('+ Añadir cumpleaños',()=>editBday(),'go'));
   for(const p of[...ex.cumple].sort((a,b)=>nextBday(a.date).localeCompare(nextBday(b.date)))){const n=nextBday(p.date),age=n.slice(0,4)-p.date.slice(0,4),dd=daysTo(n);
    out.push(item('cumple',p,p.name,[es(n)+' · '+(dd?'faltan '+dd+' días':'¡es hoy!')+(age>0?' · cumple '+age:''),p.ideas&&'Ideas: '+p.ideas,p.given&&'Ya regalado: '+p.given],editBday))}
- }else if(mt==='m2'){
+ }else if(view==='m2'){
   out.push(btn('+ Añadir viaje',()=>editTrip(),'go'));
   for(const t of[...ex.viajes].sort((a,b)=>b.date.localeCompare(a.date))){const n=t.name.toLowerCase(),spent_=[...det,...movs].filter(x=>x.t==='g'&&String(x.com).toLowerCase().includes(n)).reduce((s,x)=>s+x.amt,0),bud=num(t.budget)||0;
-   const box=item('viajes',t,t.name,[es(t.date)+' – '+es(t.end)+(daysTo(t.date)>0?' · faltan '+daysTo(t.date)+' días':''),'Gastado '+eur(spent_)+(bud?' de '+eur(bud):''),t.book&&'Reservas: '+t.book],editTrip);
+   const box=item('viajes',t,t.name,[es(t.date)+' – '+es(t.end)+(daysTo(t.date)>0?' · faltan '+daysTo(t.date)+' días':''),'Gastado '+eur(spent_)+(bud?' de '+eur(bud):''),],editTrip);
+   for(const[k,l]of[['flight','✈️ Vuelos'],['hotel','🏨 Alojamiento'],['tickets','🎟️ Entradas'],['book','🔗 Otros'],['plan','🗺️ Plan']]){if(!t[k])continue;const d=el('div','');d.append(el('b',l));d.firstChild.style.fontSize='16px';
+    const urls=String(t[k]).match(/https?:\/\/\S+/g)||[],txt=String(t[k]).replace(/https?:\/\/\S+/g,'').trim();
+    for(const s of txt.split(';').map(s=>s.trim()).filter(Boolean))d.append(el('div',s));
+    for(const u of urls){const a=el('a','Abrir '+new URL(u).hostname.replace('www.',''),'link');a.href=u;a.target='_blank';a.rel='noopener';d.append(a)}
+    box.insertBefore(d,box.lastChild)}
+   const g=[...det,...movs].filter(x=>x.t==='g'&&String(x.com).toLowerCase().includes(n)).sort((a,b)=>b.date.localeCompare(a.date));
+   if(g.length){const det_=document.createElement('details');det_.append(el('summary','💶 Gastos del viaje ('+g.length+')'),...g.map(x=>el('div',es(x.date)+' · '+eur(x.amt)+' · '+x.cat)));box.insertBefore(det_,box.lastChild)}
    if(bud)box.insertBefore(bar('',spent_,bud,spent_>bud?'over':''),box.lastChild);
    for(const p of String(t.pack||'').split(',').map(s=>s.trim()).filter(Boolean)){t.done=t.done||[];const l=el('label',' '+p),c=document.createElement('input');c.type='checkbox';c.checked=t.done.includes(p);c.onchange=()=>{t.done=c.checked?[...t.done,p]:t.done.filter(y=>y!==p);saveEx()};l.prepend(c);l.style.display='block';box.insertBefore(l,box.lastChild)}
    out.push(box)}
  }else{
-  out.push(btn('+ Apuntar repostaje o taller',()=>editCar(),'go'));
+  out.push(btn('⚡ Apuntar carga eléctrica',()=>editCharge(),'go'),btn('⛽ Apuntar repostaje o taller',()=>editCar()),btn('🔋 Datos de batería y precio de la luz',editBat));
   const c=[...ex.coche].sort((a,b)=>b.date.localeCompare(a.date)),years={};for(const x of c)years[x.date.slice(0,4)]=(years[x.date.slice(0,4)]||0)+(num(x.amt)||0);
   const f=c.filter(x=>x.type==='Repostaje'&&num(x.km)&&num(x.litres)).sort((a,b)=>num(a.km)-num(b.km));
   if(f.length>1){const km=num(f.at(-1).km)-num(f[0].km),l=f.slice(1).reduce((s,x)=>s+num(x.litres),0);if(km>0)out.push(card('Consumo medio',(l/km*100).toFixed(1).replace('.',',')+' L/100 km','Llenando siempre el depósito'))}
+  const e=c.filter(x=>x.type==='Carga'&&num(x.ev)>0),ekm=e.reduce((s,x)=>s+num(x.ev),0);
+  if(ekm)out.push(card('Consumo en modo eléctrico',(e.reduce((s,x)=>s+x.kwh,0)/ekm*100).toFixed(1).replace('.',',')+' kWh/100 km','En '+ekm+' km eléctricos, pérdidas incluidas'));
+  const withKm=c.filter(x=>num(x.km)).sort((a,b)=>num(a.km)-num(b.km));
+  if(withKm.length>1){const a=withKm[0],km=num(withKm.at(-1).km)-num(a.km),since=c.filter(x=>x!==a&&x.date>=a.date),
+    kwh=since.reduce((s,x)=>s+(x.kwh||0),0),cost=since.filter(x=>x.type==='Carga'||x.type==='Repostaje').reduce((s,x)=>s+(num(x.amt)||0),0);
+   if(km>0){if(kwh)out.push(card('Luz repartida en todos los km',(kwh/km*100).toFixed(1).replace('.',',')+' kWh/100 km','Incluye lo conducido en híbrido'));out.push(card('Coste de moverte',eur(cost/km*100)+' / 100 km','Gasolina y luz, en '+km+' km'))}}
   for(const[y,v]of Object.entries(years).sort().reverse())out.push(card('Coste '+y,eur(v),''));
-  for(const x of c.slice(0,30))out.push(item('coche',x,x.type+' · '+eur(num(x.amt)||0),[es(x.date)+(x.km?' · '+x.km+' km':'')+(x.litres?' · '+x.litres+' L':''),x.note],editCar));
+  for(const x of c.slice(0,30))out.push(item('coche',x,x.type+' · '+eur(num(x.amt)||0),[es(x.date)+(x.km?' · '+x.km+' km':'')+(x.litres?' · '+x.litres+' L':'')+(x.kwh?' · '+x.before+' → '+x.after+' % · '+String(x.kwh).replace('.',',')+' kWh':''),x.note],x.type==='Carga'?editCharge:editCar));
  }
  $('ml').replaceChildren(...out);
 }
@@ -471,7 +508,7 @@ function summary(){
   money=dashboard(F,m,name);
  }else cards.push(card('Gastos','Sin datos','Sube tu Excel','dinero'));
  const w=card('El tiempo',tiempo.big,tiempo.sub);w.onclick=()=>{if(tiempo.big==='—')weather();else location.href='weather://'};cards.push(w);
- const nv=[...venc].sort((a,b)=>a.date.localeCompare(b.date))[0];if(nv&&daysTo(nv.date)<=30)cards.push(card(nv.name,when(nv.date),'','tareas'));
+ const nv=[...venc].sort((a,b)=>a.date.localeCompare(b.date))[0];if(nv&&daysTo(nv.date)<=30)cards.push(card(nv.name,when(nv.date),'','mas'));
  for(const p of ex.cumple){const d=daysTo(nextBday(p.date));if(d<=7)cards.push(card('🎂 '+p.name,d?'En '+d+' días':'¡Hoy!','','mas'))}
  $('cards').replaceChildren(...cards);document.body.classList.toggle('inicio',cur.key==='inicio');$('mcards').replaceChildren(...money,...(money.length>1?extra(F):[]));$('movs').replaceChildren(...added());
 }
