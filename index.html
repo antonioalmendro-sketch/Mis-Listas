@@ -172,7 +172,9 @@ function edit(x){
  const btn=(t,cls,fn)=>{const b=el('button',t,cls);b.onclick=fn;box.append(b)};
  const finish=next=>{
   if(mine)movs=next?movs.map(y=>y===x?next:y):movs.filter(y=>y!==x);
-  else{apply(x,-1);if(next)apply(next,1);det=next?det.map(y=>y===x?next:y):det.filter(y=>y!==x)}
+  else{
+   if(snap){for(const[y,s]of[[x,-1],[next,1]])if(y&&y.date<=snap.date&&y.acc in snap.bal)snap.bal[y.acc]=Math.round((snap.bal[y.acc]+s*(y.t==='g'?-y.amt:y.amt))*100)/100;localStorage.setItem('saldos',JSON.stringify(snap))}
+   apply(x,-1);if(next)apply(next,1);det=next?det.map(y=>y===x?next:y):det.filter(y=>y!==x)}
   box.remove();store()};
  btn('Guardar cambios','go',()=>{const amt=Number(f.amt.value);if(!(amt>0)||!f.date.value)return alert('Revisa el importe y la fecha.');finish({...x,amt,cat:f.cat.value.trim()||'Sin categoría',acc:f.acc.value.trim(),date:f.date.value,com:f.com.value.trim()})});
  btn('Borrar','card',()=>{if(confirm('¿Borrar este movimiento?'))finish(null)});
@@ -200,8 +202,9 @@ function sheet(title,fields,ok){
 const num=s=>{s=String(s).replace(/[^0-9,.-]/g,'');if(s.includes(','))s=s.replace(/\./g,'').replace(',','.');return s===''?NaN:Number(s)};
 function create(t){
  const c=cats[t].length?cats[t]:['Sin categoría'],a=names().length?names():['Principal'];
- sheet(t==='g'?'Nuevo gasto':'Nuevo ingreso',[['amt','Importe (€)',''],['cat','Categoría',c[0],c],['acc','Cuenta',a[0],a],['date','Fecha',today()],['com','Comentario','']],v=>{
-  const amt=num(v.amt);if(!(amt>0)||!v.date)return false;movs.push({...v,t,amt,ts:Date.now()});localStorage.setItem('mismovs',JSON.stringify(movs))});
+ const all=[...det,...movs].filter(x=>x.t===t).sort((x,y)=>x.date.localeCompare(y.date)),last=localStorage.getItem('ultcat_'+t)||all.at(-1)?.cat,dc=c.includes(last)?last:c[0],da=a.includes('Principal')?'Principal':a[0];
+ sheet(t==='g'?'Nuevo gasto':'Nuevo ingreso',[['amt','Importe (€)',''],['cat','Categoría',dc,c],['acc','Cuenta',da,a],['date','Fecha',today()],['com','Comentario','']],v=>{
+  const amt=num(v.amt);if(!(amt>0)||!v.date)return false;movs.push({...v,t,amt,ts:Date.now()});localStorage.setItem('ultcat_'+t,v.cat);localStorage.setItem('mismovs',JSON.stringify(movs))});
 }
 function transfer(){
  const a=names();if(a.length<2)return alert('Primero ajusta los saldos en Configuración.');
