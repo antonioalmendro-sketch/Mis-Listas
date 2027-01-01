@@ -69,12 +69,13 @@ main{padding-bottom:160px}
 .row.warn i{background:#f59e0b}.row.over i{background:#e11d48}#pres .row{margin-bottom:14px}
 nav{grid-template-columns:repeat(5,minmax(0,1fr))}
 a.link{display:block;color:var(--acc);padding:6px 0;overflow-wrap:anywhere}summary{padding:8px 0;font-weight:600}
+#match{display:flex;align-items:center;gap:6px;padding:8px 10px;margin:0 0 8px;font-size:13px;white-space:nowrap}#match img{width:24px;height:24px;object-fit:contain}#match b{flex:1;min-width:0;font-size:14px;overflow:hidden;text-overflow:ellipsis}#match[hidden]{display:none}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script></head><body><main>
 <nav id="tabs" role="tablist"></nav>
 <h1 class="titulo" id="tt"></h1>
 <section id="home"><h1 class="titulo">La App de <span>Mendro</span></h1><div id="cards"></div>
-<div class="card" id="agbox"><b>Agenda <button id="agref" aria-label="Actualizar">↻</button></b><div id="agenda"></div></div>
+<div class="card" id="agbox"><b>Agenda <button id="agref" aria-label="Actualizar">↻</button></b><div id="agenda"></div></div><div class="card" id="match" hidden></div>
 <button class="go" id="talk">Hablar con la IA</button><button class="card" id="type">Prefiero escribir</button>
 <div id="ai" hidden>
 <textarea id="say" rows="3" placeholder="Apunta zapatillas, 50 euros, y llamar al seguro el lunes"></textarea>
@@ -192,7 +193,8 @@ function edit(x){
  document.body.append(box);
 }
 let snap=load('saldos',null),tr=load('traspasos',[]);
-const names=()=>[...new Set([...Object.keys(snap?snap.bal:{}),...cats.acc])].filter(n=>n!=='Inversión');
+const oldAcc=n=>n==='Inversión'||/ahorro/i.test(n);
+const names=()=>[...new Set([...Object.keys(snap?snap.bal:{}),...cats.acc])].filter(n=>!oldAcc(n));
 function balances(){
  const b={...snap.bal},add=(a,v)=>{if(a in b)b[a]+=v};
  for(const x of[...movs.filter(x=>x.ts>snap.ts),...det.filter(x=>x.date>snap.date)])add(x.acc,x.t==='g'?-x.amt:x.amt);
@@ -267,7 +269,7 @@ function accounts(){
  const btn=(t,fn,cls)=>{const b=el('button',t,cls||'card');b.onclick=fn;return b};
  const out=[];
 const bl=[];
- if(snap){const b=balances();delete b['Inversión'];bl.push(card('Total en cuentas',eur(Object.values(b).reduce((s,v)=>s+v,0)),''),...Object.entries(b).map(([k,v])=>{const c=btn('',null);c.append(el('span',k),el('b',eur(v)));return c}))}
+ if(snap){const b=balances();for(const n in b)if(oldAcc(n))delete b[n];bl.push(card('Total en cuentas',eur(Object.values(b).reduce((s,v)=>s+v,0)),''),...Object.entries(b).map(([k,v])=>{const c=btn('',null);c.append(el('span',k),el('b',eur(v)));return c}))}
  else bl.push(el('p','Pon tus saldos en Configuración para ver las cuentas.'));
  $('bal').replaceChildren(...bl);
  out.push(btn('+ Gasto',()=>create('g'),'go'),btn('+ Ingreso',()=>create('i')),btn('⇄ Traspaso',transfer),btn('+ Categoría nueva',addCat));
@@ -437,7 +439,7 @@ const editBday=v=>form('cumple',v?'Cambiar cumpleaños':'Nuevo cumpleaños',[['n
 const editTrip=v=>form('viajes',v?'Cambiar viaje':'Nuevo viaje',[['name','Destino (úsalo en el comentario de los gastos)',''],['date','Salida',today()],['end','Vuelta',today()],['budget','Presupuesto (€)',''],['flight','Vuelos (enlaces o localizador)',''],['hotel','Alojamiento (enlaces)',''],['tickets','Entradas (enlaces)',''],['book','Otros enlaces y notas',''],['plan','Plan del viaje (separa días con ;)',''],['pack','Maleta (separa con comas)','']],v);
 function editCar(v){
  const no='No apuntar',g=[no,...cats.g],a=names().length?names():['Principal'];
- const f=[['date','Fecha',today()],['type','Qué es','Repostaje',['Repostaje','Revisión','Reparación','ITV','Seguro','Otro']],['amt','Importe (€)',''],['km','Kilómetros del coche',''],['litres','Litros (solo repostaje)',''],['note','Nota','']];
+ const f=[['date','Fecha',today()],['type','Qué es','Repostaje',['Repostaje','Revisión','Reparación','ITV','Seguro','Otro']],['amt','Importe (€)',''],['litres','Litros (solo repostaje)',''],['note','Nota','']];
  if(!v)f.push(['cat','Apuntar en gastos como',no,g],['acc','Desde la cuenta',a.includes('Principal')?'Principal':a[0],a]);
  form('coche',v?'Cambiar apunte':'Nuevo apunte del coche',f,v,x=>{if(!v&&x.cat!==no&&num(x.amt)>0){movs.push({t:'g',amt:num(x.amt),cat:x.cat,acc:x.acc,com:'Coche: '+x.type,date:x.date,ts:Date.now()});localStorage.setItem('mismovs',JSON.stringify(movs))}});
 }
@@ -445,7 +447,7 @@ let bat=load('bateria',{kwh:'',price:''});
 function editBat(){sheet('Batería y luz',[['kwh','Capacidad útil de la batería (kWh)',bat.kwh],['price','Precio de la luz el mes pasado (€/kWh)',bat.price]],x=>{if(!(num(x.kwh)>0&&num(x.price)>0))return false;bat=x;localStorage.setItem('bateria',JSON.stringify(x))})}
 function editCharge(v){
  if(!(num(bat.kwh)>0))return editBat();
- sheet(v?'Cambiar carga':'Nueva carga eléctrica',[['date','Fecha',v?v.date:today()],['before','% antes de enchufar',v?v.before:''],['after','% al desenchufar',v?v.after:'100'],['price','Precio €/kWh',v?v.price:bat.price],['km','Kilómetros del coche',v?v.km:''],['ev','Km en eléctrico desde la carga anterior (opcional)',v?v.ev||'':'']],x=>{
+ sheet(v?'Cambiar carga':'Nueva carga eléctrica',[['date','Fecha',v?v.date:today()],['before','% antes de enchufar',v?v.before:''],['after','% al desenchufar',v?v.after:'100'],['price','Precio €/kWh',v?v.price:bat.price],],x=>{
   const a=num(x.before),b=num(x.after),p=num(x.price);if(!(a>=0&&b>a&&b<=100&&p>0))return false;
   const kwh=num(bat.kwh)*(b-a)/100*1.1,item={...v,...x,id:v?v.id:Date.now(),type:'Carga',kwh:Math.round(kwh*100)/100,amt:(kwh*p).toFixed(2).replace('.',',')};
   if(v)ex.coche[ex.coche.indexOf(v)]=item;else ex.coche.push(item);saveEx()});
@@ -478,20 +480,41 @@ function more(){
  }else{
   out.push(btn('⚡ Apuntar carga eléctrica',()=>editCharge(),'go'),btn('⛽ Apuntar repostaje o taller',()=>editCar()),btn('🔋 Datos de batería y precio de la luz',editBat));
   const c=[...ex.coche].sort((a,b)=>b.date.localeCompare(a.date)),years={};for(const x of c)years[x.date.slice(0,4)]=(years[x.date.slice(0,4)]||0)+(num(x.amt)||0);
-  const f=c.filter(x=>x.type==='Repostaje'&&num(x.km)&&num(x.litres)).sort((a,b)=>num(a.km)-num(b.km));
-  if(f.length>1){const km=num(f.at(-1).km)-num(f[0].km),l=f.slice(1).reduce((s,x)=>s+num(x.litres),0);if(km>0)out.push(card('Consumo medio',(l/km*100).toFixed(1).replace('.',',')+' L/100 km','Llenando siempre el depósito'))}
-  const e=c.filter(x=>x.type==='Carga'&&num(x.ev)>0),ekm=e.reduce((s,x)=>s+num(x.ev),0);
-  if(ekm)out.push(card('Consumo en modo eléctrico',(e.reduce((s,x)=>s+x.kwh,0)/ekm*100).toFixed(1).replace('.',',')+' kWh/100 km','En '+ekm+' km eléctricos, pérdidas incluidas'));
-  const withKm=c.filter(x=>num(x.km)).sort((a,b)=>num(a.km)-num(b.km));
-  if(withKm.length>1){const a=withKm[0],km=num(withKm.at(-1).km)-num(a.km),since=c.filter(x=>x!==a&&x.date>=a.date),
-    kwh=since.reduce((s,x)=>s+(x.kwh||0),0),cost=since.filter(x=>x.type==='Carga'||x.type==='Repostaje').reduce((s,x)=>s+(num(x.amt)||0),0);
-   if(km>0){if(kwh)out.push(card('Luz repartida en todos los km',(kwh/km*100).toFixed(1).replace('.',',')+' kWh/100 km','Incluye lo conducido en híbrido'));out.push(card('Coste de moverte',eur(cost/km*100)+' / 100 km','Gasolina y luz, en '+km+' km'))}}
+  const yr=today().slice(0,4),ch=c.filter(x=>x.type==='Carga'&&x.date.startsWith(yr));
+  if(ch.length)out.push(card('Electricidad '+yr,eur(ch.reduce((s,x)=>s+(num(x.amt)||0),0)),ch.reduce((s,x)=>s+(x.kwh||0),0).toFixed(1).replace('.',',')+' kWh en '+ch.length+' cargas'));
   for(const[y,v]of Object.entries(years).sort().reverse())out.push(card('Coste '+y,eur(v),''));
-  for(const x of c.slice(0,30))out.push(item('coche',x,x.type+' · '+eur(num(x.amt)||0),[es(x.date)+(x.km?' · '+x.km+' km':'')+(x.litres?' · '+x.litres+' L':'')+(x.kwh?' · '+x.before+' → '+x.after+' % · '+String(x.kwh).replace('.',',')+' kWh':''),x.note],x.type==='Carga'?editCharge:editCar));
+  for(const x of c.slice(0,30))out.push(item('coche',x,x.type+' · '+eur(num(x.amt)||0),[es(x.date)+(x.litres?' · '+x.litres+' L':'')+(x.kwh?' · '+x.before+' → '+x.after+' % · '+String(x.kwh).replace('.',',')+' kWh':''),x.note],x.type==='Carga'?editCharge:editCar));
  }
  $('ml').replaceChildren(...out);
 }
 for(const id of['m1','m2','m3'])$(id).onclick=()=>{mt=id;more()};
+const TV={'2027-01-03':'M+ LaLiga / Orange','2027-01-06':'La 1 / TV3'};
+function showMatch(){
+ const m=load('partido',null),box=$('match');if(m&&!m.manual&&TV[m.date.slice(0,10)])m.tv=TV[m.date.slice(0,10)];if(!m||Date.parse(m.date)<Date.now()-72e5){box.hidden=true;return}
+ const img=t=>{const i=document.createElement('img');i.src=t.logo;i.alt=t.name;return i},d=new Date(m.date);
+ const day=d.toLocaleDateString('es-ES',{weekday:'short',day:'numeric',month:'numeric'}),time=m.tbd?'hora por confirmar':d.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'});
+ box.replaceChildren(img(m.home),el('span','-'),img(m.away),el('b',m.rival),el('span',day+' '+time),(()=>{const c=el('span','📺 '+(m.tv||'Poner canal'));c.onclick=ev=>{ev.stopPropagation();const t=prompt('Canal donde se ve',m.tv||'');if(t!==null){m.tv=t.trim();m.manual=!!m.tv;localStorage.setItem('partido',JSON.stringify(m));showMatch()}};return c})());box.hidden=false;
+ box.onclick=()=>window.open('https://www.google.com/search?q='+encodeURIComponent('canal TV '+m.home.name+' '+m.away.name+' hoy España'),'_blank');
+}
+async function loadMatch(){
+ try{
+  const r=await(await fetch('https://site.api.espn.com/apis/site/v2/sports/soccer/all/teams/86/schedule?fixture=true')).json();
+  const e=r.events.filter(x=>Date.parse(x.date)>Date.now()-72e5).sort((a,b)=>Date.parse(a.date)-Date.parse(b.date))[0];if(!e)return;
+  const c=e.competitions[0].competitors,team=s=>{const t=c.find(x=>x.homeAway===s).team;return{id:t.id,name:t.displayName,logo:t.logos?.[0]?.href||'https://a.espncdn.com/i/teamlogos/soccer/500/'+t.id+'.png'}};
+  const old=load('partido',null),m={id:e.id,date:e.date,home:team('home'),away:team('away'),tbd:e.timeValid===false};
+  m.rival=m.home.id==='86'?m.away.name:m.home.name;
+  if(old&&old.id===m.id){m.manual=old.manual;m.tv=old.tv;m.asked=old.asked}
+  localStorage.setItem('partido',JSON.stringify(m));showMatch();
+  const key=localStorage.getItem('clavegemini');
+  if(key&&!m.tv&&!TV[m.date.slice(0,10)]&&m.asked!==today()&&Date.parse(m.date)-Date.now()<6048e5){
+   m.asked=today();localStorage.setItem('partido',JSON.stringify(m));
+   const g=await(await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents:[{parts:[{text:'¿En qué canal de televisión se emite en España el partido '+m.home.name+' - '+m.away.name+' del '+m.date.slice(0,10)+'? Responde solo con el nombre del canal. Si no está confirmado, responde NO.'}]}],tools:[{google_search:{}}]})})).json();
+   const tv=g.candidates?.[0]?.content.parts.map(p=>p.text||'').join('').trim();
+   if(tv&&!/^no\b/i.test(tv)&&tv.length<40){m.tv=tv;localStorage.setItem('partido',JSON.stringify(m));showMatch()}
+  }
+ }catch(e){showMatch()}
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadMatch()});
 function summary(){
  more();
  vencimientos();
@@ -623,6 +646,8 @@ $('agref').onclick=()=>calendar();
 $('gcal').onclick=()=>{const u=prompt('Pega la dirección de tu mensajero, terminada en ?k=tu-clave');if(u&&u.trim().startsWith('https://script.google.com/')){localStorage.setItem('gcal',u.trim());$('cmsg').textContent='Calendario conectado.';calendar()}else if(u)$('cmsg').textContent='Esa dirección no es válida.'};
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)calendar()});
 calendar();
+showMatch();
+loadMatch();
 syncVenc();
 syncBdays();
 weather();
