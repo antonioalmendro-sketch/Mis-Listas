@@ -85,7 +85,7 @@ a.link{display:block;color:var(--acc);padding:6px 0;overflow-wrap:anywhere}summa
 <section id="money"><div id="acc"></div><div id="movs"></div></section>
 <section id="config" hidden><button class="card" id="key">Poner o cambiar la clave de Gemini</button>
 <button class="card" id="backup">Guardar copia de seguridad</button>
-<label class="card">Recuperar una copia<input type="file" id="restore" accept=".json"></label><label class="card">Actualizar con el Excel de Gestor de Gastos<input type="file" id="file" accept=".xlsx"></label><p id="fmsg"></p><button class="card" id="gcal">Conectar Google Calendar</button><button class="card" id="saldos">Ajustar saldos de las cuentas</button><button class="card" id="xls">Exportar movimientos a Excel</button><p id="cmsg"></p></section>
+<label class="card">Recuperar una copia<input type="file" id="restore" accept=".json"></label><label class="card">Actualizar con el Excel de Gestor de Gastos<input type="file" id="file" accept=".xlsx"></label><p id="fmsg"></p><button class="card" id="loc">Actualizar mi ubicación</button><button class="card" id="gcal">Conectar Google Calendar</button><button class="card" id="saldos">Ajustar saldos de las cuentas</button><button class="card" id="xls">Exportar movimientos a Excel</button><p id="cmsg"></p></section>
 <section id="stats" hidden><div class="sub"><button id="s1">Saldos</button><button id="s2">Gráficas</button><button id="s3">Presupuesto</button></div><div id="pres"></div><div id="bal"></div><div id="mcards"></div></section>
 <section id="query" hidden><div class="filtros"><select id="qt"><option value="g">Gastos</option><option value="i">Ingresos</option></select><select id="qc"></select><select id="qy"></select><select id="qm"></select><input id="qx" placeholder="Buscar en comentarios"></div><div id="qr"></div></section>
 <section id="diary" hidden><div class="sub"><button id="d1">Julen</button><button id="d2">Mendro</button></div><input type="date" id="dd"><div id="dl"></div></section>
@@ -117,10 +117,10 @@ function card(title,big,sub,go){const b=document.createElement('button');b.class
 function el(tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e}
 function bar(label,value,max,cls){const d=el('div','','row '+(cls||'')),b=el('i','');b.style.width=Math.max(0,Math.min(100,value/max*100||0))+'%';const t=el('div','','head');t.append(el('span',label),el('span',eur(value)));d.append(t,b);return d}
 function dashboard(F,m,name){
- const d=F[m],prev=Object.keys(F).sort().filter(k=>k<m&&k>=(+m.slice(0,4)-1)+m.slice(4)),n=prev.length;
+ const d=F[m],prev=Object.keys(F).sort().filter(k=>k<m&&k>=ago6(m)),n=prev.length;
  const avg=f=>n?prev.reduce((s,k)=>s+f(F[k]),0)/n:0,ag=avg(x=>x.g),bal=d.i-d.g;
  const out=[card('Balance de '+name,eur(bal),d.i?'Ahorras el '+Math.round(bal/d.i*100)+' % de lo que ingresas':'Sin ingresos este mes')];
- if(n)out.push(card('Frente a tu media de gasto',(d.g>ag?'+':'')+eur(d.g-ag),'Media del último año ('+n+' meses): '+eur(ag)));
+ if(n)out.push(card('Frente a tu media de gasto',(d.g>ag?'+':'')+eur(d.g-ag),'Media de los últimos 6 meses ('+n+' meses): '+eur(ag)));
  const six=[...prev.slice(-5),m],top=Math.max(...six.map(k=>Math.max(F[k].g,F[k].i)));
  out.push(el('h3','Ingresos, gastos y ahorro'),el('small','Barra clara: ingresos. Barra oscura: gastos.'),...six.map(k=>{
   const i=F[k].i,g=F[k].g,d=el('div','','row'),head=el('div','','head'),track=el('div','','track');
@@ -240,7 +240,7 @@ function extra(F){
   const pie=el('div','','pie');pie.style.background='conic-gradient('+top.map((x,i)=>col[i]+' '+at+'% '+(at+=x[1]/all*100)+'%').join(',')+')';
   out.push(el('h3','Reparto del gasto'),pie,...top.map(([n,v],i)=>{const d=el('div','● '+n+' · '+Math.round(v/all*100)+' % · '+eur(v));d.style.color=col[i];return d}));
   const now=today().slice(0,7),cur_=F[now];
-  if(cur_){const old=Object.keys(F).filter(k=>k<now&&k>=(+now.slice(0,4)-1)+now.slice(4)),list=Object.entries(cur_.c).sort((a,b)=>b[1]-a[1]).slice(0,5);
+  if(cur_){const old=Object.keys(F).filter(k=>k<now&&k>=ago6(now)),list=Object.entries(cur_.c).sort((a,b)=>b[1]-a[1]).slice(0,5);
    out.push(el('h3','Este mes frente a tu media'),...list.flatMap(([k,v])=>{const a=old.reduce((s,x)=>s+(F[x].c[k]||0),0)/(old.length||1),top=Math.max(v,a);return[bar(k+' · este mes',v,top),bar(k+' · media',a,top,'in')]}))}
  }
  return out;
@@ -325,14 +325,16 @@ $('qx').oninput=query;
 let tiempo={big:'…',sub:'Buscando tu ubicación'};
 function weather(){
  const fail=sub=>{tiempo={big:'—',sub};draw()};
- if(!navigator.geolocation)return fail('No disponible');
- navigator.geolocation.getCurrentPosition(async p=>{
+ const go=async p=>{localStorage.setItem('ubic',JSON.stringify({coords:{latitude:p.coords.latitude,longitude:p.coords.longitude}}));
   try{
    const r=await(await fetch('https://api.open-meteo.com/v1/forecast?latitude='+p.coords.latitude.toFixed(2)+'&longitude='+p.coords.longitude.toFixed(2)+'&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1')).json();
    const c=r.current.weather_code,icon=c===0?'☀️':c<=2?'⛅':c===3?'☁️':c<=48?'🌫️':c<=67?'🌧️':c<=77?'❄️':c<=82?'🌦️':c<=86?'❄️':'⛈️',d=r.daily;
    tiempo={big:icon+' '+Math.round(r.current.temperature_2m)+'°',sub:Math.round(d.temperature_2m_min[0])+'° / '+Math.round(d.temperature_2m_max[0])+'° · lluvia '+d.precipitation_probability_max[0]+' %'};draw();
   }catch(e){fail('Toca para reintentar')}
- },()=>fail('Permite la ubicación y toca'),{maximumAge:18e5,timeout:15000});
+ };
+ const saved=load('ubic',null);if(saved)return go(saved);
+ if(!navigator.geolocation)return fail('No disponible');
+ navigator.geolocation.getCurrentPosition(go,()=>fail('Permite la ubicación y toca'),{maximumAge:18e5,timeout:15000});
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)weather()});
 let diario=load('diario',{d1:{items:['En casa','Comidas','Hora de dormir'],days:{}},d2:{items:['Ánimo','Energía','Descanso'],days:{}}}),who='d1';
@@ -493,8 +495,7 @@ function showMatch(){
  const m=load('partido',null),box=$('match');if(m&&!m.manual&&TV[m.date.slice(0,10)])m.tv=TV[m.date.slice(0,10)];if(!m||Date.parse(m.date)<Date.now()-72e5){box.hidden=true;return}
  const img=t=>{const i=document.createElement('img');i.src=t.logo;i.alt=t.name;return i},d=new Date(m.date);
  const day=d.toLocaleDateString('es-ES',{weekday:'short',day:'numeric',month:'numeric'}),time=m.tbd?'hora por confirmar':d.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'});
- box.replaceChildren(img(m.home),el('span','-'),img(m.away),el('b',m.rival),el('span',day+' '+time),(()=>{const c=el('span','📺 '+(m.tv||'Poner canal'));c.onclick=ev=>{ev.stopPropagation();const t=prompt('Canal donde se ve',m.tv||'');if(t!==null){m.tv=t.trim();m.manual=!!m.tv;localStorage.setItem('partido',JSON.stringify(m));showMatch()}};return c})());box.hidden=false;
- box.onclick=()=>window.open('https://www.google.com/search?q='+encodeURIComponent('canal TV '+m.home.name+' '+m.away.name+' hoy España'),'_blank');
+ box.replaceChildren(img(m.home),el('span','-'),img(m.away),el('b',m.rival),el('span',day+' '+time),el('span','📺 '+(m.tv||'Por confirmar')));box.hidden=false;
 }
 async function loadMatch(){
  try{
@@ -515,6 +516,15 @@ async function loadMatch(){
  }catch(e){showMatch()}
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadMatch()});
+const ago6=m=>new Date(Date.UTC(+m.slice(0,4),+m.slice(5,7)-7,1)).toISOString().slice(0,7);
+function goal(F){
+ const g=load('objetivo',800),now=today().slice(0,7),y=now.slice(0,4),save=k=>F[k]?F[k].i-F[k].g:0,month=save(now);
+ const ks=Object.keys(F).filter(k=>k.startsWith(y)&&k<=now),total=ks.reduce((s,k)=>s+save(k),0),target=g*(+now.slice(5));
+ const c=card('🎯 Objetivo: ahorrar '+eur(g)+' al mes','Este mes: '+eur(month),month>=g?'¡Conseguido!':'Faltan '+eur(g-month));
+ c.onclick=()=>{const v=prompt('Objetivo de ahorro al mes (€)',g);const n=v===null?NaN:num(v);if(n>0){localStorage.setItem('objetivo',JSON.stringify(n));draw()}};
+ return[c,bar('Año '+y+' (ritmo: '+eur(target)+')',total,Math.max(target,1),total>=target?'':'warn')];
+}
+$('loc').onclick=()=>{localStorage.removeItem('ubic');weather();$('cmsg').textContent='Actualizando ubicación…'};
 function summary(){
  more();
  vencimientos();
@@ -533,7 +543,8 @@ function summary(){
  const w=card('El tiempo',tiempo.big,tiempo.sub);w.onclick=()=>{if(tiempo.big==='—')weather();else location.href='weather://'};cards.push(w);
  const nv=[...venc].sort((a,b)=>a.date.localeCompare(b.date))[0];if(nv&&daysTo(nv.date)<=30)cards.push(card(nv.name,when(nv.date),'','mas'));
  for(const p of ex.cumple){const d=daysTo(nextBday(p.date));if(d<=7)cards.push(card('🎂 '+p.name,d?'En '+d+' días':'¡Hoy!','','mas'))}
- $('cards').replaceChildren(...cards);document.body.classList.toggle('inicio',cur.key==='inicio');$('mcards').replaceChildren(...money,...(money.length>1?extra(F):[]));$('movs').replaceChildren(...added());
+ const uc=localStorage.getItem('ultcopia');if(!uc||daysTo(uc)<=-7)cards.push(card('💾 Copia de seguridad','Toca hacerla',uc?'La última, hace '+-daysTo(uc)+' días':'Aún no has hecho ninguna','config'));
+ $('cards').replaceChildren(...cards);document.body.classList.toggle('inicio',cur.key==='inicio');$('mcards').replaceChildren(...goal(F),...money,...(money.length>1?extra(F):[]));$('movs').replaceChildren(...added());
 }
 function draw(){
  summary();if(!cur.ph)return;
@@ -728,8 +739,8 @@ async function gemini(k,audio,prompt){
 $('key').onclick=()=>{const k=prompt('Pega tu clave de Gemini');if(k&&k.trim())localStorage.setItem('clavegemini',k.trim())};
 $('backup').onclick=async()=>{
  const f=new File([JSON.stringify({data,fin,movs,cats,det,snap,tr,diario,pres,venc,ex})],'copia-mis-listas.json',{type:'application/json'});
- if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]})}catch(e){}return}
- const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();
+ if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]});localStorage.setItem('ultcopia',today());draw()}catch(e){}return}
+ const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();localStorage.setItem('ultcopia',today());draw();
 };
 $('restore').onchange=async e=>{
  try{
