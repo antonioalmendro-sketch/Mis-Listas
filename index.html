@@ -72,6 +72,7 @@ a.link{display:block;color:var(--acc);padding:6px 0;overflow-wrap:anywhere}summa
 #match{display:flex;align-items:center;gap:6px;padding:8px 10px;margin:0 0 8px;font-size:13px;white-space:nowrap}#match img{width:24px;height:24px;object-fit:contain}#match b{flex:1;min-width:0;font-size:14px;overflow:hidden;text-overflow:ellipsis}#match[hidden]{display:none}
 #ay{font:inherit;width:100%;padding:10px;margin-bottom:10px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}.sub button{font-size:14px;padding:10px 2px;min-width:0}
 #qs{grid-column:1/-1}
+nav button.aviso{position:relative}nav button.aviso::after{content:"";position:absolute;top:3px;right:calc(50% - 20px);width:10px;height:10px;border-radius:50%;background:#e11d48}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script></head><body><main>
 <nav id="tabs" role="tablist"></nav>
@@ -268,7 +269,7 @@ function budgets(){
 }
 function yearly(){
  if(tab!=='s4')return;
- const F=all(),now=today().slice(0,7),years=[...new Set(Object.keys(F).map(k=>k.slice(0,4)))].sort().reverse(),s=$('ay');
+ const F=all();estimate(F);const now=today().slice(0,7),years=[...new Set(Object.keys(F).map(k=>k.slice(0,4)))].sort().reverse(),s=$('ay');
  const prevSel=s.value;s.replaceChildren(...years.map(y=>new Option(y,y)));s.value=years.includes(prevSel)?prevSel:years[0]||'';
  const y=s.value,out=[];if(!y){$('al').replaceChildren(el('p','Todavía no hay datos.'));return}
  const ks=Object.keys(F).filter(k=>k.startsWith(y)&&k<=now).sort(),p=String(y-1),pks=ks.map(k=>p+k.slice(4)).filter(k=>F[k]);
@@ -553,12 +554,18 @@ function goal(F){
  return[c,bar('Año '+y+' (ritmo: '+eur(target)+')',total,Math.max(target,1),total>=target?'':'warn')];
 }
 $('loc').onclick=()=>{localStorage.removeItem('ubic');weather();$('cmsg').textContent='Actualizando ubicación…'};
+const NOMINA=2000;
+function estimate(F){
+ const now=today().slice(0,7),paid=[...det,...movs].some(x=>x.t==='i'&&x.date.startsWith(now)&&(x.amt>=1500||/n[oó]mina|sueldo|salario/i.test(x.cat+' '+x.com)));
+ if(!paid&&Object.keys(F).length){F[now]=F[now]||{g:0,i:0,c:{}};F[now].i+=NOMINA}
+ return !paid;
+}
 function summary(){
  more();
  vencimientos();
  diary();
  query();accounts();
- const F=all();
+ const F=all(),previsto=estimate(F);
  const pend=k=>Object.values(data[k]).filter(i=>!i.done);
  const c=pend('compras'),t=pend('tareas').sort((a,b)=>(a.extra||'9').localeCompare(b.extra||'9'));
  const cards=[card('Por comprar',ready.compras?c.length:'…',eur(c.reduce((s,i)=>s+(+i.extra||0),0))+' aprox.','compras'),
@@ -571,8 +578,8 @@ function summary(){
  const w=card('El tiempo',tiempo.big,tiempo.sub);w.onclick=()=>{if(tiempo.big==='—')weather();else location.href='weather://'};cards.push(w);
  const nv=[...venc].sort((a,b)=>a.date.localeCompare(b.date))[0];if(nv&&daysTo(nv.date)<=30)cards.push(card(nv.name,when(nv.date),'','mas'));
  for(const p of ex.cumple){const d=daysTo(nextBday(p.date));if(d<=7)cards.push(card('🎂 '+p.name,d?'En '+d+' días':'¡Hoy!','','mas'))}
- const uc=localStorage.getItem('ultcopia');if(!uc||daysTo(uc)<=-7)cards.push(card('💾 Copia de seguridad','Toca hacerla',uc?'La última, hace '+-daysTo(uc)+' días':'Aún no has hecho ninguna','config'));
- $('cards').replaceChildren(...cards);document.body.classList.toggle('inicio',cur.key==='inicio');$('mcards').replaceChildren(...goal(F),...money,...(money.length>1?extra(F):[]));$('movs').replaceChildren(...added());
+ const uc=localStorage.getItem('ultcopia'),late=!uc||daysTo(uc)<=-7;for(const t of $('tabs').children)t.classList.toggle('aviso',late&&t.textContent==='Ajustes');
+ $('cards').replaceChildren(...cards);document.body.classList.toggle('inicio',cur.key==='inicio');$('mcards').replaceChildren(...goal(F),...(previsto?[el('small','Este mes incluye '+eur(NOMINA)+' de nómina prevista, hasta que la apuntes.')]:[]),...money,...(money.length>1?extra(F):[]));$('movs').replaceChildren(...added());
 }
 function draw(){
  summary();if(!cur.ph)return;
@@ -685,6 +692,8 @@ $('agref').onclick=()=>calendar();
 $('gcal').onclick=()=>{const u=prompt('Pega la dirección de tu mensajero, terminada en ?k=tu-clave');if(u&&u.trim().startsWith('https://script.google.com/')){localStorage.setItem('gcal',u.trim());$('cmsg').textContent='Calendario conectado.';calendar()}else if(u)$('cmsg').textContent='Esa dirección no es válida.'};
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)calendar()});
 calendar();
+setTimeout(()=>{const uc=localStorage.getItem('ultcopia');if((uc&&daysTo(uc)>-7)||localStorage.getItem('avisocopia')===today())return;localStorage.setItem('avisocopia',today());
+ if(confirm('Toca hacer la copia de seguridad semanal. ¿Ir a Ajustes?')){cur=S.find(s=>s.key==='config');tabs();draw()}},1500);
 showMatch();
 loadMatch();
 syncVenc();
