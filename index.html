@@ -76,7 +76,8 @@ nav button.aviso{position:relative}nav button.aviso::after{content:"";position:a
 .sub{gap:6px}.sub button{flex:1 1 auto;font-size:13px;padding:10px 6px;white-space:nowrap}
 input[type=file]{display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;font-size:14px;margin-top:8px}.doc{display:flex;gap:8px;align-items:center;margin:6px 0}.doc button{font:inherit;border:1px solid var(--line);border-radius:8px;background:none;color:var(--ink);padding:8px}.doc button:first-child{flex:1;text-align:left;min-width:0;overflow-wrap:anywhere}
 </style>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script></head><body><main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script></head><body><main>
 <nav id="tabs" role="tablist"></nav>
 <h1 class="titulo" id="tt"></h1>
 <section id="home"><h1 class="titulo">La App de <span>Mendro</span></h1><div id="cards"></div>
@@ -463,10 +464,13 @@ async function syncBdays(){
   localStorage.setItem('extras',JSON.stringify(ex))}
 }
 function form(list,title,fields,v,after){
+ const inp=document.createElement('input');inp.type='file';inp.multiple=true;inp.accept='application/pdf,image/*,.pkpass';
  sheet(title,fields.map(([k,l,d,o])=>[k,l,v?v[k]??d:d,o]),x=>{
   if(!x[fields[0][0]])return false;const item={...v,...x,id:v?v.id:Date.now()};
   if(v)ex[list][ex[list].indexOf(v)]=item;else ex[list].push(item);
-  if(after&&after(item)===false)return false;saveEx()});
+  if(after&&after(item)===false)return false;if(list==='viajes'&&inp.files.length)addDocs(item.id,[...inp.files]);saveEx()});
+ if(list==='viajes'){const box=document.body.lastChild,l=el('label','📎 Documentos (PDF, fotos, tarjetas de embarque)','card');l.append(inp);
+  box.insertBefore(l,box.querySelector('.go'));if(v)box.insertBefore(tripDocs(v,true),box.querySelector('.go'))}
 }
 const editBday=v=>form('cumple',v?'Cambiar cumpleaños':'Nuevo cumpleaños',[['name','Nombre',''],['date','Fecha de nacimiento',today()],['ideas','Ideas de regalo',''],['given','Regalos que ya hice','']],v&&Object.assign(v,{sync:''}));
 const editTrip=v=>form('viajes',v?'Cambiar viaje':'Nuevo viaje',[['name','Destino (úsalo en el comentario de los gastos)',''],['date','Salida',today()],['end','Vuelta',today()],['budget','Presupuesto (€)',''],['flight','Vuelos (enlaces o localizador)',''],['hotel','Alojamiento (enlaces)',''],['tickets','Entradas (enlaces)',''],['book','Otros enlaces y notas',''],['plan','Plan del viaje (separa días con ;)',''],['pack','Maleta (separa con comas)','']],v);
@@ -487,18 +491,32 @@ function editCharge(v){
 }
 const docsDb=()=>new Promise((ok,ko)=>{const r=indexedDB.open('mendro',1);r.onupgradeneeded=()=>r.result.createObjectStore('docs',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=ko});
 async function docsOp(mode,fn){const db=await docsDb();return new Promise((ok,ko)=>{const t=db.transaction('docs',mode),r=fn(t.objectStore('docs'));t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=ko})}
-function tripDocs(trip){
- const box=el('div',''),list=el('div',''),inp=document.createElement('input');inp.type='file';inp.multiple=true;inp.accept='application/pdf,image/*,.pkpass';
+async function viewDoc(d){
+ const box=el('div','','review'),close=el('button','✕ Cerrar','go'),body=el('div','Abriendo…');close.onclick=()=>box.remove();box.append(close,body);
+ const share=()=>{const f=new File([d.blob],d.name,{type:d.blob.type}),b=el('button','Abrir con otra app','card');b.onclick=()=>navigator.share({files:[f]}).catch(()=>{});return b};
+ document.body.append(box);
+ try{
+  if(d.blob.type.startsWith('image/')){const i=document.createElement('img');i.src=URL.createObjectURL(d.blob);i.style.width='100%';body.replaceChildren(i)}
+  else if(/pdf$/i.test(d.blob.type)||/\.pdf$/i.test(d.name)){
+   const pdf=await pdfjsLib.getDocument({data:await d.blob.arrayBuffer(),isEvalSupported:false}).promise;body.textContent='';
+   for(let n=1;n<=pdf.numPages;n++){const p=await pdf.getPage(n),v=p.getViewport({scale:2}),c=document.createElement('canvas');c.width=v.width;c.height=v.height;c.style.cssText='width:100%;margin-bottom:10px;background:#fff';body.append(c);await p.render({canvasContext:c.getContext('2d'),viewport:v}).promise}
+  }else body.replaceChildren(share());
+ }catch(e){body.replaceChildren(el('p','No se ha podido mostrar aquí.'),share())}
+}
+function tripDocs(trip,edit){
+ const list=el('div','');
  const paint=async()=>{try{
   const all=(await docsOp('readonly',s=>s.getAll())).filter(d=>d.trip===trip.id);
-  list.replaceChildren(...all.map(d=>{const row=el('div','','doc'),open=el('button','📄 '+d.name),del=el('button','✕');
-   open.onclick=async()=>{const f=new File([d.blob],d.name,{type:d.blob.type});if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]})}catch(e){}}else window.open(URL.createObjectURL(f))};
-   del.onclick=async()=>{if(confirm('¿Borrar '+d.name+' de la app?')){await docsOp('readwrite',s=>s.delete(d.id));paint()}};
-   row.append(open,del);return row}));
+  list.replaceChildren(...all.map(d=>{const row=el('div','','doc'),open=el('button','📄 '+d.name);open.onclick=()=>viewDoc(d);row.append(open);
+   if(edit){const del=el('button','✕');del.onclick=async()=>{if(confirm('¿Borrar '+d.name+' de la app?')){await docsOp('readwrite',s=>s.delete(d.id));paint();draw()}};row.append(del)}
+   return row}));
  }catch(e){list.replaceChildren(el('small','No se pueden leer los documentos.'))}};
- inp.onchange=async()=>{try{for(const f of inp.files)await docsOp('readwrite',s=>s.put({id:Date.now()+'-'+f.name,trip:trip.id,name:f.name,blob:f}));navigator.storage?.persist?.();inp.value='';paint()}catch(e){alert('No se ha podido guardar el documento.')}};
- const t=el('b','📎 Documentos');t.style.fontSize='16px';box.append(t,list,inp);paint();return box;
+ paint();return list;
 }
+async function addDocs(id,files){
+ try{for(const f of files)await docsOp('readwrite',s=>s.put({id:Date.now()+'-'+f.name,trip:id,name:f.name,blob:f}));navigator.storage?.persist?.();draw()}catch(e){alert('No se ha podido guardar el documento.')}
+}
+if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 function more(){
  const trip=cur.key==='viajes';$('more').hidden=!['viajes','coche','mas'].includes(cur.key)||(cur.key==='mas'&&em==='e2');if($('more').hidden)return;
  const view=trip?'m2':cur.key==='coche'?'m3':'m1';$('more').querySelector('.sub').hidden=true;
